@@ -40,9 +40,9 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > the foreman's check before push. Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable
 > version" check stays unticked until a `v1` tag.
 >
-> **▶ NEXT ACTION: none owed. `v1.1.0` is tagged (2026-12-04): `Chain.RedactStream` / `RedactStreamWith`
-> (CHANGELOG `v1.1.0`). Since then, recall and precision fixes on `main` under CHANGELOG `Unreleased`, untagged
-> (tagging is the owner's call). Parked: JSON value walking (§4), NPI context labels (§3).**
+> **▶ NEXT ACTION: none owed. `v1.1.1` is tagged (2026-12-04): labels in Markdown emphasis are read, and a
+> version number after a version label is no longer an `IP` (CHANGELOG `v1.1.1`). `v1.1.0` (same day) added
+> `Chain.RedactStream` / `RedactStreamWith`. Parked: JSON value walking (§4), NPI context labels (§3).**
 >
 > #### What shipped
 > v1 API pass (owner: *"yeah go fix everything and clear v1"*): `Presidio.EntityMap` +
@@ -131,7 +131,7 @@ repo's session re-scores with the results file.
 
 ## §7 Release (REL)
 
-No open items. `v1.1.0` is tagged. Left as they are at v1, each changeable later without breaking
+No open items. `v1.1.1` is tagged. Left as they are at v1, each changeable later without breaking
 callers: `LOCATION` → `ADDRESS` in the default entity map (a reported type may change in a minor
 release; callers pin it with their own `EntityMap`); a `Presidio`'s URL is unexported, so only
 `NewPresidio` makes a usable one; no typed error yet for text over `MaxChars`. The `Type…` constants
