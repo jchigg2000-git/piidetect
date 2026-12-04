@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/jchigg2000-git/piidetect"
@@ -86,6 +87,37 @@ func ExampleChain_RedactWith() {
 	}
 	fmt.Println(clean)
 	// Output: [EMAIL:a9c778] wrote to [EMAIL:4be684]; cc [EMAIL:a9c778]
+}
+
+// RedactStream masks a reader of any length into a writer, holding a window
+// of it at a time; a value across a window edge is masked once, whole.
+func ExampleChain_RedactStream() {
+	src := strings.NewReader("2026-12-04 login ok user=jane.doe@example.org\n" +
+		"2026-12-04 payment ssn=078-05-1120 card=4111-1111-1111-1111\n")
+	var dst strings.Builder // a file, a pipe, a network connection
+	if err := piidetect.New().RedactStream(context.Background(), &dst, src); err != nil {
+		// Fail closed: discard what dst received. errors.Is(err,
+		// piidetect.ErrValueAcrossWindow) means a value outgrew StreamReach.
+		fmt.Println("dropped")
+		return
+	}
+	fmt.Print(dst.String())
+	// Output:
+	// 2026-12-04 login ok user=[EMAIL]
+	// 2026-12-04 payment ssn=[SSN] card=[CREDIT_CARD]
+}
+
+// RedactStreamWith chooses each replacement, as RedactWith does; a span's
+// offsets count bytes from the start of the stream.
+func ExampleChain_RedactStreamWith() {
+	src := strings.NewReader("from jane.doe@example.org to bob@example.com")
+	tag := func(sp piidetect.Span, value string) string {
+		return fmt.Sprintf("<%s@%d>", sp.Type, sp.Start)
+	}
+	if err := piidetect.New().RedactStreamWith(context.Background(), os.Stdout, src, tag); err != nil {
+		fmt.Println("dropped")
+	}
+	// Output: from <EMAIL@5> to <EMAIL@29>
 }
 
 // A pattern pack adds recognizers to the floor at runtime, swapped in

@@ -243,6 +243,25 @@ that starts first, then the longer, then the lower type name. Whatever the funct
 the output as is, so a short or unkeyed hash of a low-entropy value (an SSN, a date) can be reversed
 by guessing.
 
+## Streams
+
+`RedactStream` masks an `io.Reader` of any length into an `io.Writer` — a log file, a pipe, an
+upload — holding about 72 KiB of it at a time. `RedactStreamWith` takes a `MaskFunc`, with each
+span's offsets counted from the start of the stream.
+
+```go
+err := piidetect.New().RedactStream(ctx, dst, src)
+```
+
+It reads in windows that overlap by `StreamReach` (4 KiB) on each side and writes each window only
+up to a point no span crosses, so a value split across two reads or two windows is masked once,
+whole, and the output is `Redact`'s on the whole input. That holds for any value that, with the
+label and context its recognizers read around it, fits in 4 KiB — every built-in type does. A longer
+one (a pattern rule with no bound) found only after its start was written is masked from the window
+edge on and reported as `ErrValueAcrossWindow`. Errors mean what they mean for `Redact`: on any
+error, discard what `dst` received. A read or write error, or a done `ctx`, stops the stream; a
+detector's error does not, and is reported once however many windows it hit.
+
 ## What it does not do
 
 Stated plainly, because the failure mode of a redaction library is silent under-detection:

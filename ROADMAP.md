@@ -40,7 +40,9 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > the foreman's check before push. Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable
 > version" check stays unticked until a `v1` tag.
 >
-> **▶ NEXT ACTION: none owed. `v1.0.0` is tagged (2026-12-03); parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
+> **▶ NEXT ACTION: none owed. `v1.0.0` is tagged (2026-12-03); on `main`, unreleased and additive:
+> `Chain.RedactStream` / `RedactStreamWith` (CHANGELOG `Unreleased`). Parked: JSON value walking (§4),
+> NPI context labels (§3).**
 >
 > #### What shipped
 > v1 API pass (owner: *"yeah go fix everything and clear v1"*): `Presidio.EntityMap` +
@@ -107,7 +109,7 @@ No open items.
 No open items.
 
 ### Parked ideas
-- 💭 Streaming `io.Reader` with overlapping windows; walking JSON document values. Large; after v0.2.
+- 💭 Walking JSON document values. Large.
 
 ## §5 Performance (PERF)
 

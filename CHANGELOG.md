@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Streams:** `Chain.RedactStream(ctx, dst, src)` masks an `io.Reader` of any length into an
+  `io.Writer` with bounded memory (about 72 KiB held), and `Chain.RedactStreamWith` does the same
+  with a `MaskFunc`, its spans' offsets counted from the start of the stream. Windows overlap by the
+  new `StreamReach` (4 KiB) on each side, and a window is written only up to a point no span
+  crosses, so a value split across reads or windows is masked once, whole: the output equals
+  `Redact`'s on the whole input for any value that, with its context, fits in 4 KiB. A longer value
+  found only after its start was written is masked from the edge on and reported as the new
+  `ErrValueAcrossWindow`. Additive only; no new dependencies.
+
 ## v1.0.0 — 2026-12-03
 
 The API settled for v1. The regex floor's detection is unchanged: the corpus reads exactly as in
