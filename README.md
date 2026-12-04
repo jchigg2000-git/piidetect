@@ -59,6 +59,9 @@ checks belong to the regex floor's own recognizers:
 | `MBI` | the Medicare Beneficiary Identifier: dashed as printed on the card (`1EG4-TE5-MK73`) anywhere; unformatted (`1EG4TE5MK73`) only after an MBI or Medicare label (`MBI:`, `MBI-`, `Medicare ID`, `Medicare Number`, `Medicare Beneficiary Identifier`, `"medicareId":`, `patientMbi=`, `mbi_number`), optionally followed by `is` or `was`. Uppercase as CMS issues it; a lowercase or mixed-case value is accepted only after such a label, since a lowercase hex key can share the shape | each of the 11 positions: 1 a digit 1–9; 2, 5, 8, 9 a letter; 3, 6 a letter or digit; 4, 7, 10, 11 a digit; letters exclude `S`, `L`, `O`, `I`, `B`, `Z`; dashes only after positions 4 and 7; not glued to a hyphenated identifier other than an `MBI-` label |
 | `NPI` | the National Provider Identifier, ten digits, only after an NPI label (`NPI:`, `NPI#`, `NPI-`, `National Provider Identifier`, `"billingNpi":`, `renderingProviderNPI`, `referring_npi=`, `<npi>`), optionally followed by `is` or `was` | the CMS check digit: Luhn over the ten digits prefixed with `80840`; the first digit 1 or 2; not glued to a hyphenated identifier other than an `NPI-` label |
 
+The SSN, phone, DOB, MBI and NPI labels also count set in Markdown emphasis (`**SSN:** 078051120`,
+`**DOB**: 1985-03-14`, `*Phone:* 415 555 0173`), as notes and generated summaries write a field.
+
 Text that carries JSON string escapes, HTML character references, percent-encoding or look-alike
 punctuation is read twice, as given and normalized: JSON escapes are decoded, so a value in a logged
 body is read as the string it encodes (`"Email:\njane.doe@example.org"`, `03\/14\/1985`,

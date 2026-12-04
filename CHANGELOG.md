@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Labels in Markdown emphasis:** a value after an SSN, phone, DOB, MBI or NPI label set in bold
+  or italics (`**SSN:** 078051120`, `**DOB**: 1985-03-14`, `*Phone:* 415 555 0173`) was left in the
+  clear, because the `*` between label and value hid the label. It is now masked. Corpus unchanged.
+
 ## v1.1.0 — 2026-12-04
 
 ### Added

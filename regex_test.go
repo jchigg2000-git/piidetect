@@ -276,6 +276,30 @@ func TestLabelVerbsAndAliases(t *testing.T) {
 	}
 }
 
+// A label set in Markdown emphasis ("**SSN:** …", "**DOB**: …"), as notes and
+// generated summaries write a field, still labels the value after it.
+func TestMarkdownEmphasizedLabels(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"**SSN:** 078051120", "**SSN:** [SSN]"},
+		{"**SSN**: 078 05 1120", "**SSN**: [SSN]"},
+		{"- **Phone:** 4155550173", "- **Phone:** [PHONE]"},
+		{"*Phone:* 415 555 0173", "*Phone:* [PHONE]"},
+		{"**DOB:** 1985-03-14", "**DOB:** [DOB]"},
+		{"**Date of birth**: 14th March 1985", "**Date of birth**: [DOB]"},
+		{"**MBI:** 1EG4TE5MK73", "**MBI:** [MBI]"},
+		{"**NPI:** 1234567893", "**NPI:** [NPI]"},
+		{"**SS#** 078051120", "**SS#** [SSN]"},
+		// Emphasis is no label of its own.
+		{"**Order:** 078051120", "**Order:** 078051120"},
+		{"**Build:** 1985-03-14", "**Build:** 1985-03-14"},
+		{"SS** 078051120", "SS** 078051120"},
+	} {
+		if got, _ := New().Redact(context.Background(), c.in); got != c.want {
+			t.Errorf("Redact(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 // After a birth cue a DOB may be a timestamp (masked whole, time and zone
 // included) or compact YYYYMMDD; after the MRN label the value may carry a
 // letter prefix or internal hyphens. Unlabelled, neither date shape is claimed.

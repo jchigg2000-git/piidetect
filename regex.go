@@ -864,9 +864,9 @@ func dobNotEvent(text string, start, end int) bool {
 const hSpace = " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
 
 // dobPad is what may sit between a birth label and its value: spaces,
-// punctuation, the quotes and "=" of a key, and the ">" or "|" closing a tag
-// or table cell.
-const dobPad = hSpace + ":#.=-\"'(>|"
+// punctuation, the quotes and "=" of a key, the ">" or "|" closing a tag
+// or table cell, and the "*" of Markdown emphasis ("**SSN:** …").
+const dobPad = hSpace + ":#.=-\"'(>|*"
 
 // labelledBy reports whether one of cues sits immediately before the value
 // at start, matched case-insensitively. One "is" or "was" may come between
