@@ -73,7 +73,7 @@ func (r PatternRule) confidence() float64 {
 	return r.Confidence
 }
 
-// check reports why r is not well formed, naming the rule, or nil.
+// check returns a *RuleError saying why r is not well formed, or nil.
 func (r PatternRule) check() error {
 	var why string
 	switch {
@@ -104,10 +104,11 @@ func (r PatternRule) check() error {
 	if why == "" {
 		return nil
 	}
-	return fmt.Errorf("pattern %s (%s): %s", r.ID, r.Type, why)
+	return &RuleError{ID: r.ID, Type: r.Type, Err: errors.New(why)}
 }
 
-// checkRules reports every rule of a pack that is not well formed.
+// checkRules returns one *RuleError per rule of a pack that is not well
+// formed, joined, or nil.
 func checkRules(rules []PatternRule) error {
 	var errs []error
 	for _, r := range rules {

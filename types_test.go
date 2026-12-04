@@ -57,18 +57,29 @@ func TestChainSetPatternPackForwards(t *testing.T) {
 	}
 }
 
-// The pre-forwarding README configured a Regex's rules and the chain's allow
-// list in two calls. The allow-list-only call must not wipe the Regex's rules,
-// or the values they caught would go out with no error.
-func TestChainAllowListPackKeepsDetectorRules(t *testing.T) {
+// The chain's pack is the whole pack: one of allow-list rules only replaces
+// the rules a detector held, even ones set on the detector directly. Rules
+// and allow list that belong together go in one pack.
+func TestChainPackReplacesDetectorRules(t *testing.T) {
+	ctx := context.Background()
 	regex := NewRegex()
 	if err := regex.SetPatternPack([]PatternRule{{ID: "emp", Type: "EMPLOYEE_ID", Regex: `\bEMP\d{6}\b`, Confidence: 0.9}}); err != nil {
 		t.Fatal(err)
 	}
 	c := &Chain{Detectors: []Detector{regex}}
-	c.SetPatternPack([]PatternRule{{ID: "ok", Type: TypeEmail, Kind: "allow_list", AllowList: []string{"support@example.com"}}})
-	got, errs := c.Redact(context.Background(), "EMP123456 wrote support@example.com")
-	if errs != nil || got != "[EMPLOYEE_ID] wrote support@example.com" {
-		t.Errorf("Redact = %q, %v", got, errs)
+	allow := PatternRule{ID: "ok", Type: TypeEmail, Kind: KindAllowList, AllowList: []string{"support@example.com"}}
+	if err := c.SetPatternPack([]PatternRule{allow}); err != nil {
+		t.Fatal(err)
+	}
+	text := "EMP123456 wrote support@example.com"
+	if got, err := c.Redact(ctx, text); err != nil || got != text {
+		t.Errorf("allow-list-only pack: Redact = %q, %v; want the regex rule gone, the address allowed", got, err)
+	}
+	both := []PatternRule{{ID: "emp", Type: "EMPLOYEE_ID", Regex: `\bEMP\d{6}\b`, Confidence: 0.9}, allow}
+	if err := c.SetPatternPack(both); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Redact(ctx, text); err != nil || got != "[EMPLOYEE_ID] wrote support@example.com" {
+		t.Errorf("one pack with both: Redact = %q, %v", got, err)
 	}
 }

@@ -31,3 +31,27 @@ func (e *DetectorError) Error() string {
 
 // Unwrap returns the cause, so errors.Is and errors.As see through it.
 func (e *DetectorError) Unwrap() error { return e.Err }
+
+// RuleError is one pattern rule a SetPatternPack rejected: a rule that is not
+// well formed (see PatternRule), or a regex the Regex cannot compile. Every
+// SetPatternPack joins one per rejected rule; find them with errors.As. From
+// Chain.SetPatternPack, a RuleError on its own means the chain rejected a
+// malformed pack whole; one inside a *DetectorError means that detector
+// rejected a well-formed pack.
+type RuleError struct {
+	ID   string // the rule's ID
+	Type string // the rule's Type
+	Err  error  // what is wrong with it
+}
+
+// Error returns the rule and the cause: "pattern emp-id (EMPLOYEE_ID): …".
+func (e *RuleError) Error() string {
+	why := "rejected"
+	if e.Err != nil {
+		why = e.Err.Error()
+	}
+	return "pattern " + e.ID + " (" + e.Type + "): " + why
+}
+
+// Unwrap returns the cause, such as a regexp/syntax error.
+func (e *RuleError) Unwrap() error { return e.Err }

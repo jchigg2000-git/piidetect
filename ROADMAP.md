@@ -36,8 +36,8 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > ### ▶ RESUME HERE — session handoff 2026-12-03
 >
 > **State:** released `v0.5.0` (NPI) 2026-12-03. On local `main`, not yet pushed: the v1 API pass
-> (CHANGELOG `Unreleased`, breaking; corpus unchanged), awaiting a fresh review of the diff before
-> push. Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable
+> and the fixes from its review (CHANGELOG `Unreleased`, breaking; regex corpus unchanged), awaiting
+> the foreman's check before push. Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable
 > version" check stays unticked until a `v1` tag.
 >
 > **▶ NEXT ACTION: review and push the v1 API pass; then REL-2, the `v1.0.0` tag, on the owner's word (§7); parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
@@ -47,7 +47,11 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > `DefaultPresidioEntityMap()` replace the global; `DefaultPresidioScoreGate`; every
 > `SetPatternPack` returns `error` and validates rules alike (the `Regex` rejects an unknown kind);
 > `RuleKind` + `Kind…` constants; `Merge` unexported; README Versioning; concurrency stated and
-> race-tested; returned spans compare equal. Corpus 181 values, 0 missed, 0 FP, 0 traps fired.
+> race-tested; returned spans compare equal. Review round: `SetPatternPack` calls serialized (they
+> could interleave and leave detectors on different packs with no error); the chain's pack is always
+> forwarded, so an empty pack clears; an old-shape detector is reported; `*RuleError` vs
+> `*DetectorError`; `MEDICAL_LICENSE` is its own type; `Span` has no hidden field. Corpus 181
+> values, 0 missed, 0 FP, 0 traps fired.
 > pkg.go.dev pass: doc comments on every exported field and method, package overview names the
 > entry points; examples for `Chain.Run`, NPI/MBI and failing closed on `*DetectorError`; README badge.
 > NPI: `TypeNPI` — ten digits after an NPI label, validated by the CMS check digit (Luhn with the
@@ -126,12 +130,11 @@ repo's session re-scores with the results file.
 ## §7 Release (REL)
 
 - ⬜ **REL-2** tag `v1.0.0` — the tag awaits the owner's word. The blockers listed at `v0.5.0` are
-  cleared by the v1 API pass. Left as is for the owner, none blocking: `LOCATION` → `ADDRESS` and
-  `MEDICAL_LICENSE` → `MRN` in the default entity map (names a city or a clinician's licence as
-  an address or a record number; changing them changes output); the `Type…` constants are
-  untyped strings rather than a named type; a `Presidio`'s URL is unexported, so only
-  `NewPresidio` makes a usable one; no sentinel or typed error yet for a malformed rule or text
-  over `MaxChars` (each can be added after `v1` without breaking).
+  cleared by the v1 API pass and its review round. Left as is for the owner, none blocking:
+  `LOCATION` → `ADDRESS` in the default entity map (names a city as an address; changing it changes
+  output); the `Type…` constants are untyped strings rather than a named type; a `Presidio`'s URL
+  is unexported, so only `NewPresidio` makes a usable one; no sentinel or typed error yet for text
+  over `MaxChars` (it can be added after `v1` without breaking).
 
 ## §8 Open-decisions index
 

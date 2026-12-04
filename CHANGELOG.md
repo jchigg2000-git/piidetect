@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-The API settled for v1. Detection is unchanged: the corpus reads exactly as in v0.5.0.
+The API settled for v1. The regex floor's detection is unchanged: the corpus reads exactly as in
+v0.5.0. One output change is deliberate: Presidio's `MEDICAL_LICENSE` is now reported as
+`MEDICAL_LICENSE`, not `MRN` (see Changed).
 
 ### Changed (breaking)
 
@@ -13,10 +15,18 @@ The API settled for v1. Detection is unchanged: the corpus reads exactly as in v
 - **Presidio:** `PresidioDefaultScoreGate` is renamed `DefaultPresidioScoreGate`, matching
   `DefaultTimeout` and `DefaultPresidioMaxChars`. Migrate: rename.
 - **Chain:** `SetPatternPack` returns `error`, like `Regex.SetPatternPack` and
-  `Presidio.SetPatternPack`: one `*DetectorError` per detector that rejected the pack, joined. `Run`
-  still reports a rejection until a pack is accepted. Migrate: check the error (or assign it to `_`).
+  `Presidio.SetPatternPack`. A malformed pack returns one `*RuleError` per bad rule (new type, with
+  the rule's `ID` and `Type`) and changes nothing; a well-formed pack that a detector rejects
+  returns one `*DetectorError` per such detector, wrapping the cause. `errors.As` tells them apart:
+  a `*DetectorError` is present only in the second case. `Run` still reports a rejection until a
+  pack is accepted. Migrate: check the error (or assign it to `_`).
+- **Chain:** the pack is always forwarded, so it is the whole pack: an allow-list-only pack used to
+  leave each detector's own rules in force and now clears them, and an empty or nil pack clears
+  every rule and every recorded rejection. Migrate: put rules and allow lists that belong together
+  in one pack.
 - **Chain:** a pack reaches only detectors with `SetPatternPack([]PatternRule) error`; one whose
-  method returns nothing no longer receives it. Migrate: return an `error` from your detector's
+  method returns nothing is not given it and is reported as a `*DetectorError` naming it, by
+  `SetPatternPack` and by every `Run`. Migrate: return an `error` from your detector's
   `SetPatternPack`.
 - **Pattern packs:** every `SetPatternPack` holds a rule to the same terms and rejects a pack
   holding a rule with an unknown `Kind`, no `Type`, an empty regex, deny list or allow list, a
@@ -30,12 +40,19 @@ The API settled for v1. Detection is unchanged: the corpus reads exactly as in v
   `piidetect.RuleKind(s)`.
 - **Merge** is unexported. `Chain.Run`, `Regex.Detect`, `Mask` and `MaskWith` already merge.
   Migrate: drop the call, or keep your own copy.
+- **Presidio:** the default entity map reports `MEDICAL_LICENSE` (a clinician's license or DEA
+  number) as the new `TypeMedicalLicense` (`[MEDICAL_LICENSE]`) instead of `TypeMRN`, a patient's
+  record number. No corpus entry changes: the corpus is read by the regex floor alone. Migrate: to
+  keep the old type, set `p.EntityMap = piidetect.DefaultPresidioEntityMap()` and map
+  `"MEDICAL_LICENSE"` to `piidetect.TypeMRN`.
 
 ### Fixed
 
-- **Spans:** a span found in the normalized text (behind an escape or a look-alike) came back from
-  `Run` and `Regex.Detect` carrying internal state, so it was not `==` to the same `Span` written
-  out. It now is.
+- **Chain:** two `SetPatternPack` calls at once could interleave and leave detectors on different
+  packs with no error. Calls now apply one at a time; the last to finish is in force.
+- **Spans:** `Span` carried a hidden field, so a span found in the normalized text (behind an escape
+  or a look-alike) was not `==` to the same `Span` written out, and `%v` printed a sixth value. It
+  has only its five exported fields now.
 - **DetectorError:** `Error` on one with no `Err` panicked; it now reads `"<detector>: failed"`.
 - **Presidio:** a pack's rules were kept by reference, so a caller reusing the slices changed what
   later requests sent. They are copied.

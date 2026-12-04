@@ -38,18 +38,18 @@ func TestWindowedViewMatchesFullRead(t *testing.T) {
 	same := func(name, text string, dets []*Regex) {
 		t.Helper()
 		for _, r := range dets {
-			full, err := r.detect(ctx, text, false)
+			full, fullChecked, err := r.detect(ctx, text, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			win, err := r.detect(ctx, text, true)
+			win, winChecked, err := r.detect(ctx, text, true)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := chainJudged(text, win), chainJudged(text, full); !slices.Equal(got, want) {
+			if got, want := chainJudged(text, win, winChecked), chainJudged(text, full, fullChecked); !slices.Equal(got, want) {
 				t.Errorf("%s: chain spans differ on %q:\nwindowed %+v\n   whole %+v", name, clip(text), got, want)
 			}
-			if got, want := unchecked(merge(win)), unchecked(merge(full)); !slices.Equal(got, want) {
+			if got, want := merge(win), merge(full); !slices.Equal(got, want) {
 				t.Errorf("%s: Detect spans differ on %q:\nwindowed %+v\n   whole %+v", name, clip(text), got, want)
 			}
 			compared++
@@ -156,27 +156,17 @@ func TestWindowedViewMatchesFullRead(t *testing.T) {
 var raceEnabled bool
 
 // chainJudged is what Chain.Run makes of one detector's spans, allow list
-// aside: a span not checked where it was found is judged by its type guard
-// against the text, and the rest are merged.
-func chainJudged(text string, spans []Span) []Span {
+// aside: a span not checked where it was found (before index checked) is
+// judged by its type guard against the text, and the rest are merged.
+func chainJudged(text string, spans []Span, checked int) []Span {
 	var kept []Span
-	for _, sp := range spans {
-		if guard, ok := typeGuards[sp.Type]; ok && !sp.checked && !guard(text, sp.Start, sp.End) {
+	for i, sp := range spans {
+		if guard, ok := typeGuards[sp.Type]; ok && i < checked && !guard(text, sp.Start, sp.End) {
 			continue
 		}
 		kept = append(kept, sp)
 	}
-	return unchecked(merge(kept))
-}
-
-// unchecked clears the flag the chain reads before merging, which a merged
-// span takes from whichever of two equal claims sorted first.
-func unchecked(spans []Span) []Span {
-	out := slices.Clone(spans)
-	for i := range out {
-		out[i].checked = false
-	}
-	return out
+	return merge(kept)
 }
 
 func runeStart(s string, i int) bool { return i >= len(s) || s[i] < 0x80 || s[i] >= 0xC0 }

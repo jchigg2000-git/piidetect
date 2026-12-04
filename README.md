@@ -172,8 +172,8 @@ caller can change what another `Presidio` reads), and its results are gated at
 
 Every type is on by default. To drop one entirely, list it in `Chain.Disable`; the `Type…`
 constants name the built-ins (`TypeSSN`, `TypeCreditCard`, `TypeIBAN`, `TypeIP`, `TypeEmail`,
-`TypePhone`, `TypeMRN`, `TypeDOB`, `TypeMBI`, `TypeNPI`, and the Presidio tier's `TypePersonName` and
-`TypeAddress`):
+`TypePhone`, `TypeMRN`, `TypeDOB`, `TypeMBI`, `TypeNPI`, and the Presidio tier's `TypePersonName`,
+`TypeAddress` and `TypeMedicalLicense`):
 
 ```go
 chain := piidetect.New()
@@ -199,15 +199,18 @@ err := chain.SetPatternPack([]piidetect.PatternRule{
 `Kind` is one of `KindRegex` (the default when empty), `KindDenyList`, `KindThreshold` and
 `KindAllowList`; stored as JSON, a pack carries them as `"regex"`, `"deny_list"`, `"threshold"` and
 `"allow_list"`. `Chain.SetPatternPack` hands the pack to each detector that takes one, replacing the
-pack it held, and keeps the allow lists for itself, so one call configures the chain.
+pack it held, and keeps the allow lists for itself, so one call configures the chain. The chain's
+pack is the whole pack: an allow-list-only pack leaves the detectors with no rules of their own, and
+an empty or nil pack clears everything. Calls apply one at a time, so the last to finish is in force.
 
 Every `SetPatternPack` returns an error and holds a rule to the same terms. A pack with a malformed
 rule — an unknown kind, no type, an empty regex, deny list or allow list, a confidence outside
-[0, 1] or a threshold outside (0, 1] — is rejected whole, and the error names the rule. A detector
-that rejects a well-formed pack (the regex engine, on a rule RE2 cannot compile) keeps its previous
-one; the chain's error carries one `*DetectorError` per detector that did. Either way `Run` reports
-the rejection on every call until a pack is accepted, so a caller who drops the error still fails
-closed.
+[0, 1] or a threshold outside (0, 1] — is rejected whole, and the error carries one `*RuleError`
+per such rule. A detector that rejects a well-formed pack (the regex engine, on a rule RE2 cannot
+compile) keeps its previous one, and the error carries one `*DetectorError` per detector that did;
+`errors.As` tells the two cases apart. A custom detector whose `SetPatternPack` returns no error is
+not given the pack and is reported the same way. Either way `Run` reports the rejection on every
+call until a pack is accepted, so a caller who drops the error still fails closed.
 
 Presidio compiles a pack's regex rules with its own default flags, case-insensitive among them,
 so the same rule can match more there than in the regex engine (`\bEMP\d{6}\b` also matches
@@ -320,10 +323,13 @@ not break:
 
 It does not promise exactly which strings are detected. Recall and precision improve in minor and
 patch releases: a value missed today may be masked tomorrow, and a false positive may stop being
-masked. Every such change is listed in [CHANGELOG.md](CHANGELOG.md). To pin behavior, require an
-exact version in your `go.mod` (Go builds with that version unless another module requires a newer
-one), keep your own golden test of the strings you depend on, and read the changelog before you
-upgrade.
+masked. The type a Presidio entity is reported as may also change in a minor release when a
+mapping is corrected. Every such change is listed in [CHANGELOG.md](CHANGELOG.md).
+
+To pin behavior, require an exact version in your `go.mod` (Go builds with that version unless
+another module requires a newer one), keep your own golden test of the strings you depend on, and
+read the changelog before you upgrade. To pin the Presidio types, give each `Presidio` an
+`EntityMap` of your own rather than the default.
 
 ## License
 

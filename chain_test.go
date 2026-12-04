@@ -3,6 +3,7 @@ package piidetect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -267,8 +268,8 @@ func TestDetectorErrorZeroValue(t *testing.T) {
 }
 
 // A span found in the normalized text (here behind an en dash) comes back from
-// Run and Regex.Detect equal to the Span a caller would write: no internal
-// state rides along to break == or reflect.DeepEqual.
+// Run and Regex.Detect equal to the Span a caller would write, and prints as
+// its exported fields alone: Span carries no internal state.
 func TestReturnedSpansCompareEqual(t *testing.T) {
 	text := "ssn 219–09–9999"
 	want := Span{Start: 4, End: len(text), Type: TypeSSN, Confidence: 0.9, Detector: "regex"}
@@ -279,5 +280,8 @@ func TestReturnedSpansCompareEqual(t *testing.T) {
 	spans, _ = NewRegex().Detect(context.Background(), text)
 	if len(spans) != 1 || spans[0] != want {
 		t.Errorf("Regex.Detect = %+v, want [%+v]", spans, want)
+	}
+	if got := fmt.Sprint(want); got != "{4 19 SSN 0.9 regex}" {
+		t.Errorf("Span prints %s, want its five exported fields", got)
 	}
 }

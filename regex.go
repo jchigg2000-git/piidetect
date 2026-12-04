@@ -2,7 +2,7 @@ package piidetect
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -289,15 +289,20 @@ func (r *Regex) SetPatternPack(rules []PatternRule) error {
 		return err
 	}
 	next := slices.Clone(builtins)
+	var errs []error
 	for _, rule := range rules {
 		if !rule.isRegex() {
 			continue
 		}
 		re, err := regexp.Compile(rule.Regex)
 		if err != nil {
-			return fmt.Errorf("pattern %s (%s): %w", rule.ID, rule.Type, err)
+			errs = append(errs, &RuleError{ID: rule.ID, Type: rule.Type, Err: err})
+			continue
 		}
 		next = append(next, recognizer{typ: rule.Type, re: re, confidence: rule.confidence()}.withNeeds())
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
 	r.compiled.Store(&next)
 	return nil
@@ -313,10 +318,7 @@ func (r *Regex) SetPatternPack(rules []PatternRule) error {
 // error as failure (mask the whole text, or drop it), not send on what Mask
 // makes of a partial result.
 func (r *Regex) Detect(ctx context.Context, text string) ([]Span, error) {
-	spans, err := r.detectRaw(ctx, text)
-	for i := range spans {
-		spans[i].checked = false
-	}
+	spans, _, err := r.detectRaw(ctx, text)
 	return merge(spans), err
 }
 
@@ -325,19 +327,19 @@ func (r *Regex) Detect(ctx context.Context, text string) ([]Span, error) {
 // normalized text is judged there — the
 // recognizer's own validator and the type guard, whose context checks need the
 // decoded characters — then mapped back to the offsets of the text as given
-// and marked checked, so the chain does not judge it a second time against
-// escapes it cannot read.
+// and put after the rest: spans[checked:] are those, which the chain does not
+// judge a second time against escapes it cannot read.
 //
 // The normalized text is read only in windows around the bytes normalizing
 // changed; window.go shows why that finds what a whole read would, less hits
 // the read as given has already found.
-func (r *Regex) detectRaw(ctx context.Context, text string) ([]Span, error) {
+func (r *Regex) detectRaw(ctx context.Context, text string) (spans []Span, checked int, err error) {
 	return r.detect(ctx, text, true)
 }
 
 // detect is detectRaw, reading the whole normalized text unless windowed: the
 // whole read is the reference the windowed one is tested against.
-func (r *Regex) detect(ctx context.Context, text string, windowed bool) ([]Span, error) {
+func (r *Regex) detect(ctx context.Context, text string, windowed bool) ([]Span, int, error) {
 	recs := builtins
 	if p := r.compiled.Load(); p != nil {
 		recs = *p
@@ -353,8 +355,9 @@ func (r *Regex) detect(ctx context.Context, text string, windowed bool) ([]Span,
 		}
 	}
 	spans = kept
+	checked := len(spans)
 	if err := ctx.Err(); err != nil {
-		return spans, err
+		return spans, checked, err
 	}
 	if dec, orig, ok := normalizedView(text); ok {
 		var reach [][2]int // nil reads the whole view
@@ -365,11 +368,11 @@ func (r *Regex) detect(ctx context.Context, text string, windowed bool) ([]Span,
 			if guard, has := typeGuards[sp.Type]; has && !guard(dec, sp.Start, sp.End) {
 				continue
 			}
-			sp.Start, sp.End, sp.checked = orig[sp.Start], orig[sp.End], true
+			sp.Start, sp.End = orig[sp.Start], orig[sp.End]
 			spans = append(spans, sp)
 		}
 	}
-	return spans, ctx.Err()
+	return spans, checked, ctx.Err()
 }
 
 // pastEscape returns start, or the end of the JSON string escape whose

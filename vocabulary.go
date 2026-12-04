@@ -17,9 +17,10 @@ const (
 	TypeDOB        = "DOB"
 	TypeMBI        = "MBI" // Medicare Beneficiary Identifier
 	TypeNPI        = "NPI" // National Provider Identifier
-	// The Presidio tier's alone: the regex floor claims neither.
-	TypePersonName = "PERSON_NAME"
-	TypeAddress    = "ADDRESS"
+	// The Presidio tier's alone: the regex floor claims none of these.
+	TypePersonName     = "PERSON_NAME"
+	TypeAddress        = "ADDRESS"
+	TypeMedicalLicense = "MEDICAL_LICENSE" // a clinician's license or DEA registration number
 )
 
 // DefaultPresidioScoreGate is the score a Presidio result must reach to be
@@ -39,7 +40,7 @@ var presidioEntities = map[string]string{
 	"CREDIT_CARD":     TypeCreditCard,
 	"IP_ADDRESS":      TypeIP,
 	"IBAN_CODE":       TypeIBAN,
-	"MEDICAL_LICENSE": TypeMRN,
+	"MEDICAL_LICENSE": TypeMedicalLicense,
 	"DATE_TIME":       "",
 	"URL":             "",
 	"NRP":             "",
