@@ -98,8 +98,8 @@ func ExampleChain_RedactStream() {
 	var dst strings.Builder // a file, a pipe, a network connection
 	if err := piidetect.New().RedactStream(context.Background(), &dst, src); err != nil {
 		// Fail closed: discard what dst received. errors.Is(err,
-		// piidetect.ErrNoSafeBoundary) means a window had to be cut where a
-		// value may cross.
+		// piidetect.ErrNoSafeBoundary) means a stretch with no safe
+		// boundary was written as [REDACTED].
 		fmt.Println("dropped")
 		return
 	}

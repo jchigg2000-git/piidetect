@@ -4,16 +4,26 @@ import (
 	"context"
 	"errors"
 	"io"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-// ErrNoSafeBoundary is reported by RedactStream and RedactStreamWith when a
-// window could not be cut at a safe boundary (see RedactStream), so a value
-// near the cut, or one whose reading depends on text the window no longer
-// holds, may have been missed or masked differently than Redact would. Match
-// it with errors.Is, and fail closed on it as on any other error.
-var ErrNoSafeBoundary = errors.New("piidetect: stream had no safe boundary to cut at; a value near the cut may have been missed")
+// ErrNoSafeBoundary is reported by RedactStream and RedactStreamWith when
+// part of the stream had no safe boundary to cut at (see RedactStream). That
+// part is not written: one [REDACTED] stands for it. Match it with errors.Is.
+var ErrNoSafeBoundary = errors.New("piidetect: stream had no safe boundary to cut at; that part was written as [REDACTED]")
+
+// ErrWindowedDetector is reported by RedactStream and RedactStreamWith when
+// the chain holds a detector other than a Regex and the stream is longer than
+// one window: such a detector reads each window as a text of its own, so its
+// spans may differ from those it finds in the whole text. Match it with
+// errors.Is.
+var ErrWindowedDetector = errors.New("piidetect: a detector other than the regex floor read the stream window by window; its spans may differ from Redact's")
+
+// streamUnsafe is what RedactStream writes for a stretch it could not cut
+// safely.
+const streamUnsafe = "[REDACTED]"
 
 // Stream window sizes: each window rereads up to streamReach bytes already
 // written, as the context the recognizers read before a value, and reads at
@@ -42,44 +52,51 @@ const streamSettle = 64
 // window only up to a safe boundary: a byte no match of any of the chain's
 // regex recognizers can hold, inside no JSON, HTML or percent escape, with
 // enough text after it in the window for every check that reads past a value.
-// For the built-in recognizers that is a line break, unless it follows a
-// label separator (- : = # >) or horizontal space, where an MRN may continue
-// onto the next line, or sits within 32 bytes after a backslash, '&', '%' or
-// '+'; or any of ! $ * < ? [ ] ^ ` { | } ~ and the ASCII control characters
-// other than tab and carriage return. Nothing the regex floor reads crosses
-// such a byte except context it reads a bounded way back, which each window
-// rereads, so when a safe boundary occurs at least every 64 KiB the output is
-// exactly Redact's on the whole stream. A pattern rule that can hold one of
-// those bytes removes it from the set, and one that can match the empty
-// string, or holds every ASCII byte, leaves none.
+// For the built-in recognizers that is a line break (LF or CRLF), unless a
+// backslash, '&', '%' or '+' is within 32 bytes before it, or the line ends
+// in a label separator (- : = # >) or a space and either an MRN label comes
+// before that ("MRN:", "Medical Record No. -"), where the MRN may continue on
+// the next line, or the 256 bytes before the break hold one of those four or
+// a non-ASCII character; or any of ! $ * < ? [ ] ^ ` { | } ~ and the ASCII
+// control characters other than tab and carriage return. Nothing the regex floor reads crosses one except a
+// bounded look back, which the next window rereads, so with a chain of Regex
+// detectors the output is exactly Redact's on the whole stream wherever a
+// safe boundary occurs at least every 64 KiB. A pattern rule that can hold
+// one of those bytes removes it from the set, and one that can match the
+// empty string or any ASCII byte leaves none.
 //
-// Where no safe boundary exists (64 KiB on one line with none of those bytes,
-// say, or a run of backslashes longer than the reread context), the window is
-// cut short of any span it found, every span found is still masked, and the
-// error includes ErrNoSafeBoundary: a value there may be missed. Detectors
-// other than a Regex, such as Presidio, read each window as a text of its
-// own, so their spans may differ from what they find in the whole text.
+// A stretch with no safe boundary (64 KiB on one line with none of those
+// bytes, say, or a run of backslashes longer than the reread context) is not
+// written: one [REDACTED] stands for it, from the last safe boundary to the
+// next, and the error includes ErrNoSafeBoundary. Nothing from such a stretch
+// reaches dst, so a caller that ignores the error still leaks nothing there.
+//
+// A chain holding any detector other than a Regex, such as Presidio, gets
+// ErrWindowedDetector from every stream longer than one window, because such
+// a detector reads each window as a text of its own and nothing bounds what
+// it would find in the whole.
 //
 // The error joins each distinct failure of the chain's Run over the windows
-// (up to 16), ErrNoSafeBoundary, and a failure to read src or write dst. As
-// for Redact, a non-nil error means a value may have been missed, so fail
-// closed on one wherever a leak matters: discard what dst received.
-// RedactStream stops at the first read or write error, or once ctx is done,
-// without writing the window in hand; any other error does not stop it.
+// (up to 16), ErrNoSafeBoundary, ErrWindowedDetector, and a failure to read
+// src or write dst. As for Redact, a non-nil error means a value may have
+// been missed, so fail closed on one wherever a leak matters. RedactStream
+// stops at the first read or write error, or once ctx is done, without
+// writing the window in hand; any other error does not stop it.
 func (c *Chain) RedactStream(ctx context.Context, dst io.Writer, src io.Reader) error {
 	return c.redactStream(ctx, dst, src, nil, streamChunk, streamReach)
 }
 
 // RedactStreamWith is RedactStream with each merged span replaced by f(span,
 // value) instead of [TYPE]; see MaskFunc. The span's offsets count bytes from
-// the start of the stream. A nil f is RedactStream.
+// the start of the stream. A stretch with no safe boundary is still written
+// as [REDACTED], without a call to f. A nil f is RedactStream.
 func (c *Chain) RedactStreamWith(ctx context.Context, dst io.Writer, src io.Reader, f MaskFunc) error {
 	return c.redactStream(ctx, dst, src, f, streamChunk, streamReach)
 }
 
 // redactStream is RedactStream with the window sizes as arguments, so a test
-// can make the windows small. The buffer holds up to reach bytes already
-// written, buf[:done], then the bytes not yet written.
+// can make the windows small. The buffer holds buf[:done], already written or
+// standing under a [REDACTED], then the bytes still to write.
 func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, f MaskFunc, chunk, reach int) error {
 	var errs []error
 	addErr := func(err error) {
@@ -110,11 +127,16 @@ func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, 
 		addErr(err)
 		return errors.Join(errs...)
 	}
+	write := func(s string) error {
+		_, err := io.WriteString(dst, s)
+		return err
+	}
 
 	buf := make([]byte, 0, reach+chunk+reach)
-	base := 0      // stream offset of buf[0]
-	done := 0      // buf[:done] is written
-	synced := true // done is a safe boundary, or the start of the stream
+	base := 0       // stream offset of buf[0]
+	done := 0       // buf[:done] is dealt with
+	synced := true  // done is a safe boundary, or the start of the stream
+	hidden := false // the last thing written is a [REDACTED]
 	eof, empty := false, 0
 	for {
 		for len(buf) < cap(buf) && !eof {
@@ -138,6 +160,7 @@ func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, 
 		}
 		// A copy, not a view of buf: a MaskFunc may keep the value it is given.
 		text := string(buf)
+		start := base == 0
 		// The boundaries are judged by the recognizers the Run read with; a
 		// pattern pack swapped in during the Run sends it round again.
 		var spans []Span
@@ -150,32 +173,62 @@ func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, 
 			if ctx.Err() != nil {
 				return fail(ctx.Err())
 			}
+			addErr(err)
 			if samePacks(before, c.regexPacks()) {
-				addErr(err)
+				if bounds.others && !(start && eof) {
+					addErr(ErrWindowedDetector)
+				}
 				break
 			}
 			if try == 2 {
-				addErr(err)
 				bounds = &syncBytes{} // no boundary is known to be safe
 				break
 			}
 		}
 
-		start := base == 0
-		exact := synced && (start || settled(text, done))
-		cut, next := len(text), true
-		if !eof {
-			if s := bounds.last(text, done, start); s > done {
-				cut = s
+		if synced && !start && !settled(text, done) {
+			synced = false
+		}
+		if !synced {
+			// From done on, up to a safe boundary with settled context
+			// before it, is a stretch that cannot be read as the whole
+			// stream reads it: one [REDACTED] stands for it.
+			addErr(ErrNoSafeBoundary)
+			if !hidden {
+				if err := write(streamUnsafe); err != nil {
+					return fail(err)
+				}
+				hidden = true
+			}
+			if s := bounds.first(text, done, start); s >= 0 {
+				done, synced = s, true
+			} else if eof {
+				return errors.Join(errs...)
 			} else {
-				cut, next, exact = streamCut(text, spans, done, len(text)-reach), false, false
+				keep := len(text) - reach
+				buf = buf[:copy(buf, buf[keep:])]
+				base += keep
+				done = 0
+				continue
 			}
 		}
-		if !exact {
-			addErr(ErrNoSafeBoundary)
+
+		cut := len(text)
+		if !eof {
+			cut = bounds.last(text, done, start)
+			if cut <= done {
+				// Nothing up to the end of this window can be cut safely:
+				// the stretch from done goes under a [REDACTED].
+				synced = false
+				keep := len(text) - reach
+				buf = buf[:copy(buf, buf[keep:])]
+				base += keep
+				done = 0
+				continue
+			}
 		}
-		// Spans in buf[:done] were written by an earlier window. Away from a
-		// safe boundary one may reach past done or cut: it is masked up to it.
+		// Spans in buf[:done] were dealt with by an earlier window, and none
+		// crosses done or cut, both safe boundaries.
 		var apply []Span
 		for _, sp := range spans {
 			if sp.End <= done || sp.Start >= cut {
@@ -194,8 +247,11 @@ func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, 
 				return f(sp, value)
 			}
 		}
-		if _, err := io.WriteString(dst, mask(text[done:cut], apply, g)); err != nil {
-			return fail(err)
+		if cut > done {
+			if err := write(mask(text[done:cut], apply, g)); err != nil {
+				return fail(err)
+			}
+			hidden = false
 		}
 		if eof {
 			return errors.Join(errs...)
@@ -204,7 +260,6 @@ func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, 
 		buf = buf[:copy(buf, buf[keep:])]
 		base += keep
 		done = cut - keep
-		synced = next
 	}
 }
 
@@ -248,6 +303,8 @@ type syncBytes struct {
 	newline bool
 	// mrn is set when that MRN recognizer is among them.
 	mrn bool
+	// others is set when a detector other than a Regex is in the chain.
+	others bool
 }
 
 // syncBytesOf returns the boundaries of the recognizers in packs; a nil pack
@@ -259,11 +316,12 @@ func syncBytesOf(packs []*[]recognizer) *syncBytes {
 	}
 	for _, p := range packs {
 		if p == nil {
+			s.others = true
 			continue
 		}
 		for _, rec := range *p {
 			if rec.cuts == nil {
-				return &syncBytes{}
+				return &syncBytes{others: s.others}
 			}
 			for c := range s.any {
 				s.any[c] = s.any[c] && rec.cuts[c]
@@ -280,12 +338,28 @@ func syncBytesOf(packs []*[]recognizer) *syncBytes {
 	return s
 }
 
-// at reports whether text may be cut at p, before text[p]. A line break may
-// be when the MRN pattern cannot hold it: mrnRE crosses one only straight
-// after [-:=#>] and horizontal space or a carriage return, and the byte
-// before it must read the same in the normalized view, which holds when no
-// escape or '+' starts within 32 bytes before it. start says text begins
-// the stream, so nothing comes before it.
+// mrnHead matches what mrnRE reads before the line break it may cross — the
+// label, then a separator, the horizontal space after which at() strips — at
+// the end of a text. It is mrnRE's own pattern up to that separator.
+var mrnHead = regexp.MustCompile(mrnRE.String()[:strings.Index(mrnRE.String(), `(?:[-:=#>]{1,2}`)] + `[-:=#>]{1,2}$`)
+
+// mrnHeadByte reports whether a match of mrnRE ending in a label separator
+// may hold c: the letters of its labels, '.', '_', quotes, horizontal space
+// and the separators.
+func mrnHeadByte(c byte) bool {
+	return isAlpha(c) || strings.IndexByte("._#\"'\t -:=>", c) >= 0
+}
+
+// at reports whether text may be cut at p, before text[p]. start says text
+// begins the stream, so nothing comes before it.
+//
+// A line break is one when the MRN pattern cannot hold it. mrnRE crosses one
+// only as label, separator ([-:=#>]), horizontal space, an optional carriage
+// return, then the break, and the bytes before the break must read the same
+// in the normalized view, which holds when no escape or '+' is near them.
+// Either the line's last character, as folded, is no separator and no space,
+// with no escape in the 32 bytes before the break, or the 256 bytes before
+// are ASCII with no escape and hold no MRN label and separator at their end.
 func (s *syncBytes) at(text string, p int, start bool) bool {
 	c := text[p]
 	if c >= utf8.RuneSelf {
@@ -297,19 +371,73 @@ func (s *syncBytes) at(text string, p int, start bool) bool {
 	if c != '\n' || !s.newline {
 		return false
 	}
-	if !s.mrn || p == 0 && start {
+	if !s.mrn {
 		return true
 	}
+	q := p // the line before the break ends at q
+	if q > 0 && text[q-1] == '\r' {
+		q--
+	}
+	if q == 0 {
+		return start // nothing before the line, or nothing known
+	}
 	lo := p - 32
+	if lo < 0 && start {
+		lo = 0
+	}
+	if lo >= 0 && !strings.ContainsAny(text[lo:p], `\&%+`) {
+		// The line's last character as the normalized view reads it: a
+		// look-alike folds (a fullwidth colon to ':', U+00A0 to a space),
+		// and an invisible one is dropped, leaving the one before unknown.
+		prev := text[q-1]
+		if prev >= utf8.RuneSelf {
+			i := q - 1
+			for i > lo && !utf8.RuneStart(text[i]) {
+				i--
+			}
+			if f, _, ok := fold(text, i); !ok {
+				prev = 'x' // no look-alike: not a separator or space
+			} else if f != dropped {
+				prev = f
+			}
+		}
+		if prev < utf8.RuneSelf && strings.IndexByte("\r\t -:=#>", prev) < 0 {
+			return true
+		}
+	}
+	// A separator or space ends the line: look for the label before it.
+	lo = p - 256
 	if lo < 0 {
 		if !start {
 			return false
 		}
 		lo = 0
 	}
-	prev := text[p-1]
-	return prev < utf8.RuneSelf && strings.IndexByte("\r\t -:=#>", prev) < 0 &&
-		!strings.ContainsAny(text[lo:p], "\\&%+")
+	if strings.ContainsAny(text[lo:p], `\&%+`) {
+		return false
+	}
+	for i := lo; i < q; i++ {
+		if text[i] >= utf8.RuneSelf {
+			return false // a look-alike may fold into a label or separator
+		}
+	}
+	line := strings.TrimRight(text[lo:q], " \t")
+	if line == "" {
+		return lo == 0 // spaces back to the start of the stream; else unsure
+	}
+	if strings.IndexByte("-:=#>", line[len(line)-1]) < 0 {
+		return true
+	}
+	if mrnHead.MatchString(line) {
+		return false
+	}
+	// A match starting before lo would hold every byte from lo on.
+	for i := 0; i < len(line); i++ {
+		if !mrnHeadByte(line[i]) {
+			return true
+		}
+	}
+	return lo == 0
 }
 
 // last returns the last p after done that text may be cut at with every check
@@ -332,36 +460,26 @@ func (s *syncBytes) last(text string, done int, start bool) int {
 	return -1
 }
 
+// first returns the first p at or after from that text may be read on from as
+// the whole stream reads it: a safe boundary with settled context before it.
+// It is -1 when there is none.
+func (s *syncBytes) first(text string, from int, start bool) int {
+	for p := from; p < len(text); p++ {
+		if s.at(text, p, start) && (start || settled(text, p)) {
+			return p
+		}
+	}
+	return -1
+}
+
 // settled reports whether the window text, which does not begin the stream,
-// reads as the whole stream does from viewLeftReach before done: its first
-// byte other than a backslash, where a JSON escape's pairing is settled, is
-// at least streamSettle bytes before that.
-func settled(text string, done int) bool {
+// reads as the whole stream does from viewLeftReach before p: its first byte
+// other than a backslash, where a JSON escape's pairing is settled, is at
+// least streamSettle bytes before that.
+func settled(text string, p int) bool {
 	first := 0
 	for first < len(text) && text[first] == '\\' {
 		first++
 	}
-	return first+streamSettle+viewLeftReach <= done
-}
-
-// streamCut returns where a window with no safe boundary stops writing:
-// target, moved off any span that crosses it, and never at or before done,
-// so each window writes something. A span that starts after done is left
-// whole for the next window; one that starts at or before done is written
-// now, to its end. spans are Run's: sorted and apart. target is below
-// len(text).
-func streamCut(text string, spans []Span, done, target int) int {
-	target = max(target, done+1)
-	for i := 1; i < utf8.UTFMax && target > done+1 && !utf8.RuneStart(text[target]); i++ {
-		target-- // keep a character in one write where that is free
-	}
-	for _, sp := range spans {
-		if sp.Start < target && target < sp.End {
-			if sp.Start > done {
-				return sp.Start
-			}
-			return sp.End
-		}
-	}
-	return target
+	return first+streamSettle+viewLeftReach <= p
 }

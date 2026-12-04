@@ -259,23 +259,31 @@ every check that reads past a value. Nothing the regex floor reads crosses one e
 look back, which the next window rereads, so the output is exactly `Redact`'s on the whole input.
 With the built-in types, a safe boundary is:
 
-- a line break, unless it follows a label separator (`- : = # >`) or a space or tab, where an MRN
-  may continue onto the next line, or comes within 32 bytes after a `\`, `&`, `%` or `+`, where an
-  escape may decode into one;
+- a line break, LF or CRLF, unless an MRN label and separator end the line before it (`MRN:`,
+  `Medical Record No. -`), where the MRN may continue onto the next line. A line ending in another
+  separator (`key: `, `x = `) is a boundary when the 256 bytes before the break are ASCII with no
+  `\`, `&`, `%` or `+`, which could decode into a label; any other line, in any script, is one when
+  those four stay 32 bytes clear of the break;
 - any of ``! $ * < ? [ ] ^ ` { | } ~`` and the ASCII control characters other than tab and CR.
 
-The guarantee holds when one occurs at least every 64 KiB, as it does in logs, JSON and prose
-written in lines. Where none does (64 KiB on one line with none of those bytes, a run of thousands
-of backslashes or of digit groups), how matches and escapes pair up depends on text the window no
-longer holds, so the window is cut short of any span found, every span found is still masked, and
-the error includes `ErrNoSafeBoundary`: a value there may have been missed. A pattern rule that can
-hold one of those bytes removes it from the set, and one that can match the empty string or any
-ASCII byte leaves none. A detector other than the regex floor, such as Presidio, reads each window as
-a text of its own and may find there what it would not in the whole input, or the reverse.
+With a chain of `Regex` detectors, the guarantee holds wherever one occurs at least every 64 KiB, as
+it does in logs (LF or CRLF), JSON, JSON Lines, CSV, YAML and prose written in lines. A pattern rule
+that can hold one of those bytes removes it from the set, and one that can match the empty string or
+any ASCII byte leaves none.
 
-Errors mean what they mean for `Redact`: on any error, discard what `dst` received. A read or write
-error, or a done `ctx`, stops the stream; a detector's error does not, and is reported once however
-many windows it hit.
+**Where there is no safe boundary** (64 KiB on one line with none of those bytes, a run of thousands
+of backslashes or of digit groups), how matches and escapes pair up depends on text the window no
+longer holds. That stretch, from the last safe boundary to the next, is not written: one
+`[REDACTED]` stands for it, and the error includes `ErrNoSafeBoundary`. A caller that ignores the
+error loses that text but leaks none of it.
+
+**A detector other than a `Regex`**, such as Presidio, reads each window as a text of its own, and
+nothing bounds what it would find in the whole input. A chain holding one gets `ErrWindowedDetector`
+from every stream longer than one window.
+
+Errors mean what they mean for `Redact`: on any error, fail closed. A read or write error, or a done
+`ctx`, stops the stream; any other error does not, and each is reported once however many windows it
+hit.
 
 ## What it does not do
 

@@ -20,10 +20,50 @@ func streamed(t *testing.T, chain *Chain, r io.Reader, chunk, reach int) (string
 	}
 	var out strings.Builder
 	err := chain.redactStream(context.Background(), &out, r, nil, chunk, reach)
-	if err != nil && !errors.Is(err, ErrNoSafeBoundary) {
+	if err != nil && !errors.Is(err, ErrNoSafeBoundary) && !errors.Is(err, ErrWindowedDetector) {
 		t.Fatalf("stream failed for another reason: %v", err)
 	}
 	return out.String(), err
+}
+
+// streamValues are the values the stream tests plant.
+var streamValues = []string{
+	"078-05-1120", "078 05 1120", "078051120", "4111 1111 1111 1111", "4111-1111-1111-1111", "4111111111111111",
+	"jane.doe@example.org", "415-555-0173", "415 555 0173", "4481920", "03/14/1985", "1234567893", "1EG4-TE5-MK73",
+	"GB82 WEST 1234 5698 7654 32", "192.168.1.20", "2001:db8:85a3::8a2e:370:7334",
+}
+
+// noMoreInClear fails when got shows a planted value in the clear more often
+// than want, Redact's output, does: what a stream writes despite an error.
+func noMoreInClear(t *testing.T, got, want string) {
+	t.Helper()
+	for _, v := range streamValues {
+		if g, w := strings.Count(got, v), strings.Count(want, v); g > w {
+			t.Fatalf("%q in the clear %d times, Redact leaves it %d", v, g, w)
+		}
+	}
+}
+
+// sentenceDetector stands in for a detector that reads a whole sentence: it
+// claims "Jordan" as a PERSON only when the sentence ends "patient.".
+type sentenceDetector struct{}
+
+func (sentenceDetector) Name() string { return "sentence" }
+
+func (sentenceDetector) Detect(_ context.Context, text string) ([]Span, error) {
+	var spans []Span
+	for i := 0; ; {
+		j := strings.Index(text[i:], "Jordan")
+		if j < 0 {
+			return spans, nil
+		}
+		at := i + j
+		end := strings.IndexByte(text[at:], '.')
+		if end >= 0 && strings.HasSuffix(text[at:at+end+1], "patient.") {
+			spans = append(spans, Span{Start: at, End: at + 6, Type: TypePersonName, Confidence: 0.9, Detector: "sentence"})
+		}
+		i = at + 6
+	}
 }
 
 // A stream's output is Redact's on the whole text, or its error says it may
@@ -53,7 +93,8 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 		if raceEnabled {
 			step = 7
 		}
-		for _, value := range []string{"SSN 078 05 1120", "4111 1111 1111 1111", "jane.doe@example.org", "MRN:\n4481920"} {
+		for _, value := range []string{"SSN 078 05 1120", "4111 1111 1111 1111", "jane.doe@example.org", "MRN:\n4481920",
+			"MRN:\r\n4481920", "MRN" + string(rune(0xFF1A)) + "\n4481920", "MRN:" + string(rune(0xA0)) + "\n4481920"} {
 			for k := 0; k < chunk+2*reach; k += step {
 				text := filler[:k] + " " + value + " " + filler[:400]
 				want := redact(text)
@@ -67,34 +108,73 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 		}
 	})
 
-	// The foreman's two leaks, at the real window sizes: a card inside a run
-	// of four-digit groups, which pair up by where a scan starts, and an
+	// At the real window sizes. One line with no safe boundary: a card inside
+	// a run of four-digit groups, which pair up by where a scan starts, and an
 	// escaped line break behind a run of backslashes, which pair up the same
-	// way. On one line there is no safe boundary, and the stream says so;
-	// split into lines, it is exact.
+	// way. The stream reports ErrNoSafeBoundary and, for a caller who ignores
+	// it, writes the stretch as [REDACTED] rather than any of it in the clear.
+	// Every other case must come out exactly as Redact's, with no error:
+	// the same runs split into lines, CRLF CSV, and log or YAML lines that
+	// end in "key: ".
 	groups := strings.Repeat("1234 ", 2000)
 	card := groups + "4111 1111 1111 1111 " + groups
 	slash := "x" + strings.Repeat(`\`, 10001) + "n078-05-1120"
-	for name, tc := range map[string]struct{ text, mark string }{
-		"card in digit groups":    {strings.Repeat("a ", 30000) + card + strings.Repeat("b ", 30000), "[CREDIT_CARD]"},
-		"backslash parity":        {strings.Repeat("a ", 30000) + slash + strings.Repeat(" b", 30000), "[SSN]"},
-		"card in digit groups/nl": {strings.Repeat("a a a\n", 10000) + card + "\n" + strings.Repeat("b b b\n", 10000), "[CREDIT_CARD]"},
-		"backslash parity/nl":     {strings.Repeat("a a a\n", 10000) + slash + "\n" + strings.Repeat("b b b\n", 10000), "[SSN]"},
+	var csv, colons strings.Builder
+	csv.WriteString("id,name,ssn,email,card,note\r\n")
+	for i := 0; csv.Len() < 200<<10; i++ {
+		fmt.Fprintf(&csv, "%d,Jane Doe,078-05-1120,jane.doe@example.org,4111 1111 1111 1111,\"MRN:\r\n4481920\"\r\n", i)
+	}
+	for i := 0; colons.Len() < 200<<10; i++ {
+		fmt.Fprintf(&colons, "2026-12-04 10:00:%02d INFO request %d: \n  user: jane.doe@example.org\n  ssn = \n  078-05-1120\nmrn: \n  4481920\n", i%60, i)
+	}
+	for name, tc := range map[string]struct {
+		text, mark string
+		exact      bool
+	}{
+		"card in digit groups":     {strings.Repeat("a ", 30000) + card + strings.Repeat("b ", 30000), "4111 1111 1111 1111", false},
+		"backslash parity":         {strings.Repeat("a ", 30000) + slash + strings.Repeat(" b", 30000), "078-05-1120", false},
+		"card in digit groups, nl": {strings.Repeat("a a a\n", 10000) + card + "\n" + strings.Repeat("b b b\n", 10000), "4111 1111 1111 1111", true},
+		"backslash parity, nl":     {strings.Repeat("a a a\n", 10000) + slash + "\n" + strings.Repeat("b b b\n", 10000), "078-05-1120", true},
+		"CRLF CSV":                 {csv.String(), "4481920", true},
+		"lines ending key: ":       {colons.String(), "4481920", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := redact(tc.text)
-			if !strings.Contains(want, tc.mark) {
-				t.Fatalf("Redact itself misses the value")
+			if strings.Contains(want, tc.mark) {
+				t.Fatalf("Redact itself leaves %q", tc.mark)
 			}
 			got, err := streamed(t, chain, iotest.HalfReader(strings.NewReader(tc.text)), 0, 0)
-			if strings.HasSuffix(name, "/nl") && err != nil {
-				t.Fatalf("lines: %v", err)
+			if tc.exact {
+				if err != nil || got != want {
+					t.Fatalf("want Redact's output with no error; err %v, equal %v", err, got == want)
+				}
+				return
 			}
-			if err == nil && got != want {
-				t.Fatalf("nil error, output differs from Redact; has %s: %v", tc.mark, strings.Contains(got, tc.mark))
+			if !errors.Is(err, ErrNoSafeBoundary) {
+				t.Fatalf("no safe boundary: err %v", err)
+			}
+			if strings.Contains(got, tc.mark) || !strings.Contains(got, streamUnsafe) {
+				t.Fatalf("error ignored: %q in the clear %v, %s written %v", tc.mark, strings.Contains(got, tc.mark), streamUnsafe, strings.Contains(got, streamUnsafe))
 			}
 		})
 	}
+
+	// A detector that reads more than a bounded context: one window is the
+	// whole text, so it is exact; over several, it is flagged.
+	t.Run("other detector", func(t *testing.T) {
+		mixed := &Chain{Detectors: []Detector{NewRegex(), sentenceDetector{}}}
+		sentence := "Jordan | " + strings.Repeat("seen in clinic, ", 14) + "patient.\n"
+		small := "intro\n" + sentence
+		want, _ := mixed.Redact(ctx, small)
+		got, err := streamed(t, mixed, strings.NewReader(small), 0, 0)
+		if err != nil || got != want || !strings.Contains(want, "["+TypePersonName+"]") {
+			t.Fatalf("one window: err %v, equal %v, masked %v", err, got == want, strings.Contains(want, "["+TypePersonName+"]"))
+		}
+		big := strings.Repeat("lorem ipsum dolor sit amet\n", 6000) + sentence + strings.Repeat("lorem ipsum\n", 100)
+		if _, err := streamed(t, mixed, strings.NewReader(big), 0, 0); !errors.Is(err, ErrWindowedDetector) {
+			t.Fatalf("several windows: err %v, want ErrWindowedDetector", err)
+		}
+	})
 
 	// Adversarial streams from a fixed seed: runs that chain matches or
 	// escapes, values with their labels, separators before line breaks, and
@@ -102,7 +182,7 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 	t.Run("generated", func(t *testing.T) {
 		pieces := []string{
 			"lorem ", "ipsum ", " ", "  ", "\t", "\n", "\n\n", "\r\n", ":", "-", "=", "#", ">", "{", "}", "|", "[", "!",
-			"MRN", "SSN", "DOB", "NPI", "Phone", "card ", "&amp;", "&#64;", "%40", "%2540", "+", `\`, `\n`, `\\`, `@`,
+			"MRN", "SSN", "DOB", "NPI", "Phone", "card ", "&amp;", "&#64;", "%40", "%2540", "+", `\`, `\n`, `\\`, `\` + "u0040",
 			"078-05-1120", "078 05 1120", "078051120", "4111 1111 1111 1111", "4111-1111-1111-1111", "4111111111111111",
 			"jane.doe@example.org", "jane.doe%40example.org", "jane.doe&#64;example.org", "git@github.com:org/repo.git",
 			"415-555-0173", "415 555 0173", "+1 415 555 0173", "MRN: 4481920", "MRN:\n4481920", "MRN:-\n 4481920",
@@ -110,7 +190,17 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 			"192.168.1.20", "2001:db8:85a3::8a2e:370:7334", `\n078-05-1120`, `{"ssn":"078-05-1120"}`, "ssn%3D078-05-1120",
 			// A separator that is one only once decoded carries an MRN over
 			// the line break.
-			"MRN%3A\n4481920", "MRN&gt;\n4481920", `MRN:` + "\n4481920",
+			"MRN%3A\n4481920", "MRN&gt;\n4481920", "MRN" + `\` + "u003a\n4481920",
+			// CRLF, and lines ending in a separator and a space, with and
+			// without an MRN label before it.
+			"MRN:\r\n4481920", "MRN: \r\n 4481920", "Medical Record No. -\n4481920", "mrn = \n4481920",
+			"MR%4E:\n4481920", "MRN&#58;\n4481920", "MRN:%20\n4481920",
+			// Look-alikes before the break: a fullwidth colon, a no-break
+			// space and a zero-width space fold or drop; a CJK line ends
+			// in a letter.
+			"MRN" + string(rune(0xFF1A)) + "\n4481920", "MRN:" + string(rune(0xA0)) + "\n4481920",
+			"MRN:" + string(rune(0x200B)) + "\n4481920", string([]rune{0x60A3, 0x8005}) + "\n",
+			"key: \n", "note: \r\n", "a,b,c\r\n", "x = \n", "status: ok\r\n",
 		}
 		rng := rand.New(rand.NewPCG(20261204, 1))
 		cases := 300
@@ -156,7 +246,12 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 				if got != want {
 					t.Fatalf("case %d: nil error, output differs from Redact\ntext %q\n got %q\nwant %q", n, text, got, want)
 				}
+				continue
 			}
+			if !errors.Is(err, ErrNoSafeBoundary) {
+				t.Fatalf("case %d: %v", n, err)
+			}
+			noMoreInClear(t, got, want)
 		}
 		if exact < cases/10 {
 			t.Fatalf("only %d of %d cases found safe boundaries; the test is not exercising the exact path", exact, cases)

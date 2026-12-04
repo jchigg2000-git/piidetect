@@ -7,12 +7,14 @@
 - **Streams:** `Chain.RedactStream(ctx, dst, src)` masks an `io.Reader` of any length into an
   `io.Writer` with bounded memory (about 72 KiB held), and `Chain.RedactStreamWith` does the same
   with a `MaskFunc`, its spans' offsets counted from the start of the stream. A window is written
-  only up to a safe boundary — for the built-in types, a line break not after a label separator or
-  an escape, or one of ``! $ * < ? [ ] ^ ` { | } ~`` — which no match, escape or unbounded context
-  read crosses, so the output is exactly `Redact`'s on the whole input when one occurs at least
-  every 64 KiB. Where none does, every span found is still masked and the error includes the new
-  `ErrNoSafeBoundary`. Detectors other than the regex floor read each window on its own. Additive
-  only; no new dependencies.
+  only up to a safe boundary — for the built-in types, a line break (LF or CRLF) not right after an
+  MRN label and separator, or one of ``! $ * < ? [ ] ^ ` { | } ~`` — which no match, escape or
+  unbounded context read crosses, so with a chain of `Regex` detectors the output is exactly
+  `Redact`'s on the whole input when one occurs at least every 64 KiB. A stretch with none is not
+  written: one `[REDACTED]` stands for it and the error includes the new `ErrNoSafeBoundary`, so
+  ignoring the error leaks nothing from it. A chain holding any other detector gets the new
+  `ErrWindowedDetector` from every stream longer than one window. Additive only; no new
+  dependencies.
 
 ## v1.0.0 — 2026-12-03
 
