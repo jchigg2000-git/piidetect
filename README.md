@@ -258,11 +258,12 @@ recognizer's match can hold and no escape can contain, with enough text after it
 every check that reads past a value. Nothing the regex floor reads crosses one except a bounded
 look back, which the next window rereads. With the built-in types, a safe boundary is:
 
-- a line break, LF or CRLF, unless an MRN label and separator end the line before it (`MRN:`,
-  `Medical Record No. -`), where the MRN may continue onto the next line. A line ending in another
-  separator (`key: `, `x = `) is a boundary when the 256 bytes before the break are ASCII with no
-  `\`, `&`, `%` or `+`, which could decode into a label; any other line, in any script, is one when
-  those four stay 32 bytes clear of the break;
+- a line break, LF or CRLF, unless the line before it ends in an MRN label and a separator or
+  space (`MRN:`, `Medical Record No. -`), where the MRN may continue onto the next line. The line is
+  judged as decoded — escapes, look-alikes, and `+` both as given and as a space — so `MRN%3A`,
+  `MRN&#58;` and `MRN:+` count, while `+00:00`, `100%`, `R&D`, `C:\logs\app.log` and `?a=b&c=d%20e`
+  at the end of a line do not stop it being a boundary. Decoding starts at the last byte no escape
+  can hold (any ASCII byte but a letter, digit, `\ / " & # ; %`), at most 128 bytes back;
 - any of ``! $ * < ? [ ] ^ ` { | } ~`` and the ASCII control characters other than tab and CR.
 
 **The guarantee:** with a chain of `Regex` detectors, wherever a safe boundary occurs at least every

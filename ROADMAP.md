@@ -41,7 +41,7 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > version" check stays unticked until a `v1` tag.
 >
 > **▶ NEXT ACTION: none owed. `v1.0.0` is tagged (2026-12-03); on `main`, unreleased and additive:
-> `Chain.RedactStream` / `RedactStreamWith`, a superset of `Redact` at safe boundaries (exact with no `+`), `[REDACTED]` + `ErrNoSafeBoundary` where none,
+> `Chain.RedactStream` / `RedactStreamWith`, a superset of `Redact` at safe boundaries (line breaks judged on the decoded line end; exact with no `+`), `[REDACTED]` + `ErrNoSafeBoundary` where none,
 > `ErrWindowedDetector` for other detectors (CHANGELOG `Unreleased`). Parked: JSON value walking (§4),
 > NPI context labels (§3).**
 >

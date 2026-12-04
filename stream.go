@@ -6,6 +6,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -52,13 +53,13 @@ const streamSettle = 64
 // window only up to a safe boundary: a byte no match of any of the chain's
 // regex recognizers can hold, inside no JSON, HTML or percent escape, with
 // enough text after it in the window for every check that reads past a value.
-// For the built-in recognizers that is a line break (LF or CRLF), unless a
-// backslash, '&', '%' or '+' is within 32 bytes before it, or the line ends
-// in a label separator (- : = # >) or a space and either an MRN label comes
-// before that ("MRN:", "Medical Record No. -"), where the MRN may continue on
-// the next line, or the 256 bytes before the break hold one of those four or
-// a non-ASCII character; or any of ! $ * < ? [ ] ^ ` { | } ~ and the ASCII
-// control characters other than tab and carriage return. Nothing the regex
+// For the built-in recognizers that is a line break (LF or CRLF), unless the
+// line before it, decoded as the normalized view reads it (escapes, look-alikes,
+// and '+' both as given and as a space), ends in a label separator
+// (- : = # >), horizontal space or carriage return after an MRN label ("MRN:",
+// "Medical Record No. -", "MRN%3A", "MRN:+"), where the MRN may continue on
+// the next line; or any of ! $ * < ? [ ] ^ ` { | } ~ and the ASCII control
+// characters other than tab and carriage return. Nothing the regex
 // floor reads crosses one except a bounded look back, which the next window
 // rereads.
 //
@@ -386,22 +387,63 @@ func syncBytesOf(packs []*[]recognizer) *syncBytes {
 var mrnHead = regexp.MustCompile(mrnRE.String()[:strings.Index(mrnRE.String(), `(?:[-:=#>]{1,2}`)] + `[-:=#>]{1,2}$`)
 
 // mrnHeadByte reports whether a match of mrnRE ending in a label separator
-// may hold c: the letters of its labels, '.', '_', quotes, horizontal space
-// and the separators.
+// may hold c: the letters of its labels, '.', '_', quotes, horizontal space,
+// the separators, and any byte of a non-ASCII character, which (?i) may fold
+// onto a label's letter.
 func mrnHeadByte(c byte) bool {
-	return isAlpha(c) || strings.IndexByte("._#\"'\t -:=>", c) >= 0
+	return c >= utf8.RuneSelf || isAlpha(c) || strings.IndexByte("._#\"'\t -:=>", c) >= 0
+}
+
+// decodeBarrier reports whether no decoding sequence holds c, at any stage of
+// normalizedView: a JSON escape holds only '\', '/', '"' and letters and
+// digits, an HTML reference '&', '#', ';', letters and digits, a percent
+// escape '%' and hex digits, and every other stage reads one character at a
+// time ('+' as a space, a look-alike folded, both non-ASCII apart from '+').
+// No sequence crosses such a byte, and a backslash run starts fresh after it,
+// so text decodes from it on as it does as a whole.
+func decodeBarrier(c byte) bool {
+	return c < utf8.RuneSelf && !isAlnum(c) && strings.IndexByte(`\/"&#;%`, c) < 0
+}
+
+// tailViews returns text[b:q] as the normalized view reads it, both with '+'
+// as given and with every '+' a space, where b is the last decodeBarrier at or
+// before from, looked for at most 128 bytes back, or the start of the stream.
+// whole says b is the start of the stream. ok is false when there is none.
+func tailViews(text string, from, q int, start bool) (views [2]string, whole, ok bool) {
+	b := -1
+	for i := min(from, q-1); i >= 0 && i > from-128; i-- {
+		if decodeBarrier(text[i]) {
+			b = i
+			break
+		}
+	}
+	if b < 0 {
+		if !start || from-128 >= 0 {
+			return views, false, false
+		}
+		b = 0 // the start of the stream: nothing before it to decode with
+	}
+	for i, form := range [...]bool{false, true} {
+		v, _, decoded := normalizedViewForm(text[b:q], form)
+		if !decoded {
+			v = text[b:q]
+		}
+		views[i] = v
+	}
+	return views, start && b == 0, true
 }
 
 // at reports whether text may be cut at p, before text[p]. start says text
 // begins the stream, so nothing comes before it.
 //
 // A line break is one when the MRN pattern cannot hold it. mrnRE crosses one
-// only as label, separator ([-:=#>]), horizontal space, an optional carriage
-// return, then the break, and the bytes before the break must read the same
-// in the normalized view, which holds when no escape or '+' is near them.
-// Either the line's last character, as folded, is no separator and no space,
-// with no escape in the 32 bytes before the break, or the 256 bytes before
-// are ASCII with no escape and hold no MRN label and separator at their end.
+// only as label, separator ([-:=#>]), horizontal space (\t or \p{Zs}), at
+// most one carriage return, then the break, all as the normalized view reads
+// them; the break itself is never inside an escape. So the line is decoded
+// from a decodeBarrier before it, both ways for '+' (the whole text's reading
+// is one of them), and judged on that: safe when the last character before
+// the break is no separator, space or carriage return, or when no MRN label
+// and separator end the line.
 func (s *syncBytes) at(text string, p int, start bool) bool {
 	c := text[p]
 	if c >= utf8.RuneSelf {
@@ -423,49 +465,47 @@ func (s *syncBytes) at(text string, p int, start bool) bool {
 	if q == 0 {
 		return start // nothing before the line, or nothing known
 	}
-	lo := p - 32
-	if lo < 0 && start {
-		lo = 0
-	}
-	if lo >= 0 && !strings.ContainsAny(text[lo:p], `\&%+`) {
-		// The line's last character as the normalized view reads it: a
-		// look-alike folds (a fullwidth colon to ':', U+00A0 to a space),
-		// and an invisible one is dropped, leaving the one before unknown.
-		prev := text[q-1]
-		if prev >= utf8.RuneSelf {
-			i := q - 1
-			for i > lo && !utf8.RuneStart(text[i]) {
-				i--
-			}
-			if f, _, ok := fold(text, i); !ok {
-				prev = 'x' // no look-alike: not a separator or space
-			} else if f != dropped {
-				prev = f
-			}
-		}
-		if prev < utf8.RuneSelf && strings.IndexByte("\r\t -:=#>", prev) < 0 {
-			return true
-		}
+	// The line's last character, as both readings decode it.
+	if views, _, ok := tailViews(text, q-1, q, start); ok && endsPlain(views[0]) && endsPlain(views[1]) {
+		return true
 	}
 	// A separator or space ends the line: look for the label before it.
-	lo = p - 256
-	if lo < 0 {
-		if !start {
-			return false
-		}
-		lo = 0
-	}
-	if strings.ContainsAny(text[lo:p], `\&%+`) {
+	views, whole, ok := tailViews(text, q-256, q, start)
+	if !ok {
 		return false
 	}
-	for i := lo; i < q; i++ {
-		if text[i] >= utf8.RuneSelf {
-			return false // a look-alike may fold into a label or separator
-		}
+	return noMRNHead(views[0], q < p, whole) && noMRNHead(views[1], q < p, whole)
+}
+
+// endsPlain reports whether view's last character is none an MRN may cross a
+// line break after: a separator, horizontal space or carriage return.
+func endsPlain(view string) bool {
+	if view == "" {
+		return false
 	}
-	line := strings.TrimRight(text[lo:q], " \t")
+	r, _ := utf8.DecodeLastRuneInString(view)
+	if r < utf8.RuneSelf {
+		return strings.IndexByte("\r\t -:=#>", byte(r)) < 0
+	}
+	return !unicode.Is(unicode.Zs, r)
+}
+
+// noMRNHead reports whether no match of mrnRE can run from view, the decoded
+// line, across the break after it. cr says a carriage return stands before
+// the break as given; mrnRE holds at most one. whole says view starts the
+// stream.
+func noMRNHead(view string, cr, whole bool) bool {
+	isSpace := func(r rune) bool { return r == '\t' || unicode.Is(unicode.Zs, r) }
+	line := view
+	if strings.HasSuffix(line, "\r") {
+		if cr {
+			return true // two carriage returns: mrnRE holds one
+		}
+		line = line[:len(line)-1]
+	}
+	line = strings.TrimRightFunc(line, isSpace)
 	if line == "" {
-		return lo == 0 // spaces back to the start of the stream; else unsure
+		return whole // spaces back to the start of the stream; else unsure
 	}
 	if strings.IndexByte("-:=#>", line[len(line)-1]) < 0 {
 		return true
@@ -473,13 +513,13 @@ func (s *syncBytes) at(text string, p int, start bool) bool {
 	if mrnHead.MatchString(line) {
 		return false
 	}
-	// A match starting before lo would hold every byte from lo on.
+	// A match starting before the view would hold every byte of it.
 	for i := 0; i < len(line); i++ {
 		if !mrnHeadByte(line[i]) {
 			return true
 		}
 	}
-	return lo == 0
+	return whole
 }
 
 // last returns the last p after done that text may be cut at with every check

@@ -8,7 +8,8 @@
   `io.Writer` with bounded memory (about 72 KiB held), and `Chain.RedactStreamWith` does the same
   with a `MaskFunc`, its spans' offsets counted from the start of the stream. A window is written
   only up to a safe boundary — for the built-in types, a line break (LF or CRLF) not right after an
-  MRN label and separator, or one of ``! $ * < ? [ ] ^ ` { | } ~`` — which no match, escape or
+  MRN label and separator as the line decodes (so `+00:00`, `100%`, `R&D` or a Windows path at the
+  end of a line do not block it), or one of ``! $ * < ? [ ] ^ ` { | } ~`` — which no match, escape or
   unbounded context read crosses. With a chain of `Regex` detectors, wherever one occurs at least
   every 64 KiB, the stream masks every span `Redact` masks on the whole text, and may mask more where
   a `+` could be a form-encoded space; with no `+` in the input its output is exactly `Redact`'s.

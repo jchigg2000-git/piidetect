@@ -140,18 +140,74 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 		filler := strings.Repeat("lorem ipsum dolor sit amet\n", 60)
 		step := 1
 		if raceEnabled {
-			step = 7
+			step = 17
 		}
+		// The MRN forms carry the value over a line break only as the view
+		// reads them: an escape, look-alike or '+' that ends the line right
+		// at the break turns into the separator or space before it. The
+		// stream must not cut at such a break. With a '+', Redact reads it
+		// as a space only once the text is form-encoded, so those run with a
+		// form-encoded first line, where both readings agree with Redact's.
+		bs := `\`
 		for _, value := range []string{"SSN 078 05 1120", "4111 1111 1111 1111", "jane.doe@example.org", "MRN:\n4481920",
-			"MRN:\r\n4481920", "MRN" + string(rune(0xFF1A)) + "\n4481920", "MRN:" + string(rune(0xA0)) + "\n4481920"} {
+			"MRN:\r\n4481920", "MRN" + string(rune(0xFF1A)) + "\n4481920", "MRN:" + string(rune(0xA0)) + "\n4481920",
+			"MRN:%20\n4481920", "MRN%3A\r\n4481920", "MRN&#58;\n4481920", "MRN:&nbsp;\n4481920", "MRN" + bs + "u003a\n4481920",
+			"MRN:" + bs + "r\n4481920", "MRN:" + bs + "t\n4481920", "MRN" + bs + "u003a" + bs + "u0020\r\n4481920",
+			"MRN:+\n4481920", "MRN:+\r\n4481920", "MRN+:+\n4481920", "Medical+Record:\n4481920"} {
+			plus := formPlus(value)
 			for k := 0; k < chunk+2*reach; k += step {
 				text := filler[:k] + " " + value + " " + filler[:400]
+				if plus {
+					text = "q=a+b\n" + text
+				}
 				want := redact(text)
+				if strings.Contains(value, "4481920") && strings.Contains(want, "4481920") {
+					t.Fatalf("Redact itself leaves the MRN in %q", value)
+				}
 				for i, r := range readers {
-					got, err := streamed(t, chain, r(text), chunk, reach)
+					got, masked, err := streamedSpans(t, chain, r(text), chunk, reach)
 					if err != nil || got != want {
 						t.Fatalf("reader %d, %q at %d: err %v\n got %q\nwant %q", i, value, k, err, got, want)
 					}
+					coversRedact(t, chain, text, masked)
+				}
+			}
+		}
+	})
+
+	// Lines that end in a '+', '%', '&' or '\' that cannot carry anything
+	// over the break are safe boundaries: 3 MB of each, LF and CRLF, comes
+	// out with no error and no [REDACTED]; with no '+', exactly as Redact.
+	t.Run("ordinary line endings", func(t *testing.T) {
+		size := 3 << 20
+		if raceEnabled {
+			size = 300 << 10
+		}
+		rows := map[string]func(i int) string{
+			"ISO timestamp +00:00": func(i int) string {
+				return fmt.Sprintf("%d,login,user%d@example.com,2026-12-04T10:%02d:00+00:00", i, i, i%60)
+			},
+			"phone +1":     func(i int) string { return fmt.Sprintf("%d,Jane Doe,+1 555-234-%04d", i, i%10000) },
+			"100%":         func(i int) string { return fmt.Sprintf("job %d ssn 078-05-1120 progress 100%%", i) },
+			"R&D":          func(i int) string { return fmt.Sprintf("%d,jane.doe@example.org,R&D", i) },
+			"Windows path": func(i int) string { return fmt.Sprintf(`%d ssn=078-05-1120 wrote C:\logs\app%d.log`, i, i%10) },
+			"URL query":    func(i int) string { return fmt.Sprintf("GET /r/%d?a=b&c=d%%20e", i) },
+		}
+		for name, row := range rows {
+			for _, eol := range []string{"\n", "\r\n"} {
+				var b strings.Builder
+				for i := 0; b.Len() < size; i++ {
+					b.WriteString(row(i) + eol)
+				}
+				text := b.String()
+				got, masked, err := streamedSpans(t, chain, strings.NewReader(text), 0, 0)
+				if err != nil || strings.Contains(got, streamUnsafe) {
+					t.Fatalf("%s %q: err %v, [REDACTED] written %v", name, eol, err, strings.Contains(got, streamUnsafe))
+				}
+				if formPlus(text) {
+					coversRedact(t, chain, text, masked)
+				} else if got != redact(text) {
+					t.Fatalf("%s %q: output differs from Redact", name, eol)
 				}
 			}
 		}
