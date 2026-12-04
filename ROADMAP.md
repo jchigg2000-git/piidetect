@@ -35,10 +35,12 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 
 > ### ▶ RESUME HERE — session handoff 2026-12-03
 >
-> **State:** `main` clean locally, NPI unreleased (CHANGELOG `Unreleased`); released `v0.2.0`, `v0.3.0` and
-> `v0.4.0` (MBI) 2026-10-31. Go floor 1.26; actions SHA-pinned; govulncheck in CI.
+> **State:** `main` clean, CI green; released `v0.5.0` (NPI) 2026-12-03 — nothing unreleased
+> (`gorelease -base=v0.4.0`: `TypeNPI` added, compatible). Earlier: `v0.2.0`–`v0.4.0` 2026-10-31.
+> Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable version"
+> check stays unticked until a `v1` tag.
 >
-> **▶ NEXT ACTION: tag `v0.5.0` for NPI when the owner wants it; parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
+> **▶ NEXT ACTION: owner's call on REL-2 (`v1.0.0`, §7); parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
 >
 > #### What shipped
 > pkg.go.dev pass: doc comments on every exported field and method, package overview names the
@@ -118,7 +120,14 @@ repo's session re-scores with the results file.
 
 ## §7 Release (REL)
 
-No open items.
+- ⬜ **REL-2** tag `v1.0.0`? Owner's decision: a `v1` freezes the exported API until a `/v2` module
+  path. Settle first what would be breaking to change later: `PresidioEntityMap` is a mutable
+  package global (a per-`Presidio` field would not be); `PresidioDefaultScoreGate` vs
+  `DefaultPresidioMaxChars` naming; `Chain.SetPatternPack` returns nothing while the detectors'
+  return `error`, and `Regex.SetPatternPack` silently skips an unknown `Kind` that Presidio
+  rejects; `PatternRule.Kind` has no named constants; whether `Merge` stays exported. Also state
+  in the README what semver covers (API, `Span` JSON, type names, `[TYPE]` placeholders) and what
+  it does not (which strings are detected).
 
 ## §8 Open-decisions index
 
