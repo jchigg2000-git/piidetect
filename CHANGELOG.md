@@ -10,6 +10,14 @@
   check digit holds: Luhn over the value prefixed with `80840`, first digit 1 or 2. The check also
   guards `NPI` spans from pattern rules. Presidio has no NPI entity, so none is mapped. Corpus 181
   values, 0 missed, 0 FP, 0 traps fired.
+- **Examples:** runnable godoc examples for `Chain.Run`, healthcare identifiers (`NPI`, `MBI`)
+  through `Chain.Redact`, and failing closed on a `*DetectorError`. Each is a test.
+
+### Documentation
+
+- Every exported field and method has a doc comment, among them `PatternRule`'s fields, `Span`'s
+  fields, the `Detector` methods and `NewRegex`; the package overview names the entry points, and
+  the docs no longer refer to unexported names. The README carries a pkg.go.dev badge.
 
 ## v0.4.0 — 2026-10-31
 

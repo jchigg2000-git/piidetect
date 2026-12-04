@@ -23,6 +23,37 @@ func ExampleChain_Redact() {
 	// Output: Member [SSN] paid with [CREDIT_CARD]; reach her at [EMAIL].
 }
 
+// Healthcare identifiers: an NPI is claimed only behind its label and when
+// its CMS check digit holds, so the same ten digits unlabelled stay; an MBI
+// printed as on the card is claimed anywhere.
+func ExampleChain_Redact_healthcare() {
+	clean, err := piidetect.New().Redact(context.Background(),
+		`{"billingNpi":"1234567893","mbi":"1EG4-TE5-MK73","dob":"1985-03-14"} ref 1234567893`)
+	if err != nil {
+		fmt.Println("dropped")
+		return
+	}
+	fmt.Println(clean)
+	// Output: {"billingNpi":"[NPI]","mbi":"[MBI]","dob":"[DOB]"} ref 1234567893
+}
+
+// Run returns spans rather than masked text: byte offsets, type, score and
+// the detector that claimed each, never the value itself.
+func ExampleChain_Run() {
+	text := "NPI: 1234567893, SSN 078-05-1120"
+	spans, err := piidetect.New().Run(context.Background(), text)
+	if err != nil {
+		fmt.Println("dropped")
+		return
+	}
+	for _, sp := range spans {
+		fmt.Printf("%d-%d %s by %s\n", sp.Start, sp.End, sp.Type, sp.Detector)
+	}
+	// Output:
+	// 5-15 NPI by regex
+	// 21-32 SSN by regex
+}
+
 // Mask applies spans from any source, merging overlaps first so no fragment of
 // either claim survives.
 func ExampleMask() {

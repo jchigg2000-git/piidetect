@@ -11,30 +11,48 @@ import (
 )
 
 // Regex is the in-process deterministic floor: RE2 (linear-time, safe on
-// hostile input) recognizers plus a hot-swappable pattern-pack overlay the
-// flywheel extends at runtime.
+// hostile input) recognizers plus a pattern pack, swapped in at runtime by
+// SetPatternPack.
 //
-// Deliberate v0 misses (they are the flywheel's first demo): 9-digit SSNs
-// and 10-digit phone numbers with no label in front, bare MRNs without a
-// label, non-zero-padded or ISO dates with no birth label in front, and all
-// free-text PHI (names, addresses — Presidio's job).
+// Deliberate misses, listed in full in the README: 9-digit SSNs, 10-digit
+// phone numbers, MRNs, NPIs and unformatted MBIs with no label in front,
+// non-zero-padded or ISO dates with no birth label in front, and all
+// free-text PHI (names, addresses — the Presidio tier's job).
 type Regex struct {
 	compiled atomic.Pointer[[]recognizer]
 }
 
-// PatternRule is one flywheel-approved addition to the built-in recognizers.
-// Kind selects how the rule is applied: "" / "regex" compiles here; "deny_list"
-// and "threshold" are Presidio-side configuration this engine skips.
+// PatternRule is one rule of a pattern pack, the runtime addition to the
+// built-in recognizers that Chain.SetPatternPack installs. Kind selects how
+// the rule is applied: "" or "regex" is a recognizer, compiled by the Regex
+// and sent to Presidio; "deny_list" and "threshold" are Presidio
+// configuration the Regex skips; "allow_list" is the Chain's own. The JSON
+// tags let a pack be stored as a JSON array.
 type PatternRule struct {
-	ID         string   `json:"id"`
-	Type       string   `json:"type"`
-	Kind       string   `json:"kind,omitempty"`
-	Regex      string   `json:"regex,omitempty"`
-	DenyList   []string `json:"deny_list,omitempty"`
-	AllowList  []string `json:"allow_list,omitempty"`
-	Threshold  float64  `json:"threshold,omitempty"`
-	Context    []string `json:"context,omitempty"`
-	Confidence float64  `json:"confidence,omitempty"`
+	// ID names the rule in the errors that reject it and in the recognizer
+	// Presidio is sent.
+	ID string `json:"id"`
+	// Type is the Span.Type the rule's hits get; for an allow-list or
+	// threshold rule, the type it applies to.
+	Type string `json:"type"`
+	// Kind is "" (or "regex"), "deny_list", "threshold" or "allow_list".
+	Kind string `json:"kind,omitempty"`
+	// Regex is a regex rule's pattern: RE2 in the Regex, Python's dialect in
+	// Presidio, so write it to mean the same under both.
+	Regex string `json:"regex,omitempty"`
+	// DenyList is a deny-list rule's terms, matched by Presidio.
+	DenyList []string `json:"deny_list,omitempty"`
+	// AllowList is an allow-list rule's terms: the Chain suppresses a span of
+	// Type whose text is one of them, matched case-insensitively.
+	AllowList []string `json:"allow_list,omitempty"`
+	// Threshold is a threshold rule's score gate for Type in Presidio
+	// results, in (0, 1].
+	Threshold float64 `json:"threshold,omitempty"`
+	// Context lists words that, near a regex rule's hit, raise its score in
+	// Presidio.
+	Context []string `json:"context,omitempty"`
+	// Confidence is a regex rule's score, in [0, 1]; zero means 0.75.
+	Confidence float64 `json:"confidence,omitempty"`
 }
 
 func (r PatternRule) isRegex() bool { return r.Kind == "" || r.Kind == "regex" }
@@ -271,6 +289,8 @@ const emailLetters = `\p{Latin}\p{Greek}\p{Cyrillic}`
 // safe for concurrent use), so New() per call does not recompile them.
 var builtins = builtinRecognizers()
 
+// NewRegex returns the built-in regex floor as a Detector with no pattern
+// pack, for building a Chain by hand; New is a Chain of just this.
 func NewRegex() *Regex {
 	r := &Regex{}
 	base := builtins
@@ -278,6 +298,7 @@ func NewRegex() *Regex {
 	return r
 }
 
+// Name returns "regex", the Span.Detector of the floor's spans.
 func (r *Regex) Name() string { return "regex" }
 
 // without returns a Regex reading with r's current recognizers minus those of
@@ -299,8 +320,10 @@ func (r *Regex) without(off map[string]bool) *Regex {
 }
 
 // SetPatternPack recompiles builtin + pack rules and atomically swaps the
-// recognizer set — the flywheel hot-reload path, no restart. Non-regex kinds
-// (deny lists, thresholds) are Presidio configuration and are skipped here.
+// recognizer set — the hot-reload path, no restart. Non-regex kinds (deny
+// lists, thresholds, allow lists) are configuration for Presidio or the
+// Chain and are skipped here. A regex RE2 cannot compile rejects the whole
+// pack, and the previous one stays in force.
 func (r *Regex) SetPatternPack(rules []PatternRule) error {
 	next := slices.Clone(builtins)
 	for _, rule := range rules {
@@ -318,7 +341,8 @@ func (r *Regex) SetPatternPack(rules []PatternRule) error {
 }
 
 // Detect returns the recognizers' hits merged, so they can go straight to
-// Mask. A Chain uses detectRaw instead: see rawDetector.
+// Mask. A Chain reads the floor's hits before they are merged instead, so it
+// can judge each claim on its own extent.
 //
 // A zero Regex reads with the built-in recognizers, as NewRegex does. Detect
 // stops between recognizers once ctx is done and returns the hits found so far

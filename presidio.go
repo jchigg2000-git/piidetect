@@ -16,15 +16,15 @@ import (
 // Presidio calls a self-hosted presidio-analyzer sidecar over HTTP — the
 // heavy NER tier that catches what regex can't (names, addresses, free-text
 // PHI). Self-hosted deliberately: payloads never leave the local boundary.
-// Approved pattern-pack rules ride along per call as ad_hoc_recognizers —
-// regex rules (with optional context words) and deny-list rules — while
-// threshold rules lower the per-type score gate; the flywheel extends and
-// retunes Presidio without a container restart.
+// Pattern-pack rules ride along per call as ad_hoc_recognizers — regex
+// rules (with optional context words) and deny-list rules — while threshold
+// rules set the per-type score gate, so a pack extends and retunes Presidio
+// without a container restart.
 //
-// The entity-type map and default score gate live in vocabulary.go
-// (PresidioEntityMap, PresidioDefaultScoreGate). NewPresidio copies the map,
-// so edit PresidioEntityMap before constructing: a later edit reaches only
-// the instances built after it.
+// [PresidioEntityMap] maps the sidecar's entity types onto this package's,
+// and [PresidioDefaultScoreGate] is the default score gate. NewPresidio
+// copies the map, so edit PresidioEntityMap before constructing: a later edit
+// reaches only the instances built after it.
 //
 // The exported fields are optional settings in the manner of Chain's, each
 // with a zero value that means the default. Set them before the first Detect.
@@ -69,6 +69,7 @@ func NewPresidio(url string) *Presidio {
 	return p
 }
 
+// Name returns "presidio", the Span.Detector of the sidecar's spans.
 func (p *Presidio) Name() string { return "presidio" }
 
 func (p *Presidio) language() string {

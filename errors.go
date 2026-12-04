@@ -21,6 +21,8 @@ type DetectorError struct {
 	Err      error
 }
 
+// Error returns the detector's name and its cause: "presidio: …".
 func (e *DetectorError) Error() string { return e.Detector + ": " + e.Err.Error() }
 
+// Unwrap returns the cause, so errors.Is and errors.As see through it.
 func (e *DetectorError) Unwrap() error { return e.Err }

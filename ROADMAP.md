@@ -41,6 +41,8 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > **▶ NEXT ACTION: tag `v0.5.0` for NPI when the owner wants it; parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
 >
 > #### What shipped
+> pkg.go.dev pass: doc comments on every exported field and method, package overview names the
+> entry points; examples for `Chain.Run`, NPI/MBI and failing closed on `*DetectorError`; README badge.
 > NPI: `TypeNPI` — ten digits after an NPI label, validated by the CMS check digit (Luhn with the
 > `80840` prefix, leading 1 or 2); type guard for pattern rules; corpus 181 values, 0 missed, 0 FP.
 > REC-5: `MBI` type (`TypeMBI`) — dashed uppercase anywhere, undashed or lowercase only after an

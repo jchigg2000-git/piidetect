@@ -8,6 +8,16 @@
 // cases regex cannot reach: names, addresses, narrative PHI.
 //
 // Spans carry offsets, type and provenance, never the matched value.
+//
+// Most callers need only [New] and [Chain.Redact]:
+//
+//	clean, err := piidetect.New().Redact(ctx, text)
+//
+// A non-nil err means a value may have been missed: where a leak matters,
+// drop the text or mask all of it rather than send on clean. [Chain.Run]
+// returns the spans instead of the masked text, [NewWithPresidio] adds the
+// sidecar, and [Chain.SetPatternPack] extends detection at runtime. The Type
+// constants ([TypeSSN], [TypeNPI], …) name the built-in types.
 package piidetect
 
 import (
@@ -24,20 +34,32 @@ import (
 // Span is one detected sensitive value: offsets into the scanned text plus
 // type and provenance. Never carries the value itself.
 type Span struct {
-	Start      int     `json:"start"`
-	End        int     `json:"end"`
-	Type       string  `json:"type"`
+	// Start and End are byte offsets into the scanned text, End exclusive:
+	// the value is text[Start:End].
+	Start int `json:"start"`
+	End   int `json:"end"`
+	// Type is the kind of value, one of the Type constants or a type a
+	// pattern rule declares; Mask writes it as the placeholder ("[SSN]").
+	Type string `json:"type"`
+	// Confidence is the claim's score, normally from 0 to 1. A merged span
+	// keeps the score of the claim whose Type it took.
 	Confidence float64 `json:"confidence"`
-	Detector   string  `json:"detector"`
+	// Detector is the Name of the detector that claimed the span.
+	Detector string `json:"detector"`
 
 	// checked marks a span its engine has already judged against the text
 	// it was found in; see Regex.detectRaw.
 	checked bool
 }
 
-// Detector is implemented by every engine.
+// Detector is implemented by every engine: the built-in [Regex], the
+// [Presidio] sidecar client, and any of your own put in [Chain.Detectors].
 type Detector interface {
+	// Name identifies the detector in Span.Detector and DetectorError.
 	Name() string
+	// Detect returns the spans it finds in text, with byte offsets into
+	// text. On an error it may return what it found before failing; a Chain
+	// still masks those spans and reports the error.
 	Detect(ctx context.Context, text string) ([]Span, error)
 }
 
@@ -59,7 +81,7 @@ type Chain struct {
 	Timeout time.Duration
 	// Disable lists types the chain never reports, from any detector: the
 	// regex floor skips their recognizers, and a span another detector or a
-	// pattern rule claims of one is dropped. Nil means every type, as before.
+	// pattern rule claims of one is dropped. Nil means every type.
 	// Set it before the first Run; the Type… constants name the built-ins.
 	Disable []string
 	// allow holds map[type]set(lowercased term) from the pattern pack's
@@ -109,9 +131,9 @@ type rawDetector interface {
 // fails the caller closed rather than going quietly unapplied.
 //
 // The allow list lives here rather than in one engine because suppression
-// must overrule whichever engine made the claim, exactly like typeGuards — a
-// term the owner has ruled a false positive must not come back because a
-// different detector found it.
+// must overrule whichever engine made the claim, as the built-in type
+// validators do — a term the owner has ruled a false positive must not come
+// back because a different detector found it.
 func (c *Chain) SetPatternPack(rules []PatternRule) {
 	if slices.ContainsFunc(rules, func(r PatternRule) bool { return r.Kind != "allow_list" }) {
 		c.forwardPack(rules)
