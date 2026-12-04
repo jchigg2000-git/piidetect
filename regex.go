@@ -359,7 +359,9 @@ func (r *Regex) detect(ctx context.Context, text string, windowed bool) ([]Span,
 	if err := ctx.Err(); err != nil {
 		return spans, checked, err
 	}
-	if dec, orig, ok := normalizedView(text); ok {
+	// A stream window reads every '+' as a space when asked (formPlusKey).
+	_, anyPlus := ctx.Value(formPlusKey{}).(formPlusKey)
+	if dec, orig, ok := normalizedViewForm(text, anyPlus); ok {
 		var reach [][2]int // nil reads the whole view
 		if windowed {
 			reach = viewReach(dec, changedRuns(text, dec, orig))

@@ -26,6 +26,55 @@ func streamed(t *testing.T, chain *Chain, r io.Reader, chunk, reach int) (string
 	return out.String(), err
 }
 
+// streamedSpans is streamed, also returning the spans the stream masked, with
+// stream offsets; its output is the same as streamed's.
+func streamedSpans(t *testing.T, chain *Chain, r io.Reader, chunk, reach int) (string, []Span, error) {
+	t.Helper()
+	if chunk == 0 {
+		chunk, reach = streamChunk, streamReach
+	}
+	var out strings.Builder
+	var spans []Span
+	record := func(sp Span, _ string) string {
+		spans = append(spans, sp)
+		return "[" + sp.Type + "]"
+	}
+	err := chain.redactStream(context.Background(), &out, r, record, chunk, reach)
+	if err != nil && !errors.Is(err, ErrNoSafeBoundary) && !errors.Is(err, ErrWindowedDetector) {
+		t.Fatalf("stream failed for another reason: %v", err)
+	}
+	return out.String(), spans, err
+}
+
+// coversRedact fails unless every byte a span of Run on the whole text claims
+// lies in a span the stream masked.
+func coversRedact(t *testing.T, chain *Chain, text string, masked []Span) {
+	t.Helper()
+	want, err := chain.Run(context.Background(), text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	covered := make([]bool, len(text)+1)
+	for _, sp := range masked {
+		for i := sp.Start; i < sp.End; i++ {
+			covered[i] = true
+		}
+	}
+	for _, sp := range want {
+		for i := sp.Start; i < sp.End; i++ {
+			if !covered[i] {
+				t.Fatalf("Redact masks %s at %d-%d (%q); the stream leaves byte %d", sp.Type, sp.Start, sp.End, text[sp.Start:sp.End], i)
+			}
+		}
+	}
+}
+
+// formPlus reports whether text holds a '+' as given or escaped, where the
+// stream may mask more than Redact.
+func formPlus(text string) bool {
+	return strings.Contains(text, "+") || strings.Contains(strings.ToLower(text), `+`) || strings.Contains(text, "&#43;")
+}
+
 // streamValues are the values the stream tests plant.
 var streamValues = []string{
 	"078-05-1120", "078 05 1120", "078051120", "4111 1111 1111 1111", "4111-1111-1111-1111", "4111111111111111",
@@ -159,6 +208,31 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 		})
 	}
 
+	// Redact reads every '+' as a space once a %XX or a '+' between letters
+	// or digits occurs anywhere, before the value or 240 KB after it. The
+	// stream reads a window holding a '+' both ways: no error, and every
+	// span Redact masks is masked.
+	lines := func(n int, eol string) string { return strings.Repeat("ok line"+eol, n) }
+	for name, tc := range map[string]struct{ text, value string }{
+		"plus trigger before, LF":    {"query a+b ok\n" + lines(30000, "\n") + "SSN:+078051120\n" + lines(30000, "\n"), "078051120"},
+		"plus trigger before, CRLF":  {"query a+b ok\r\n" + lines(30000, "\r\n") + "SSN:+078051120\r\n" + lines(30000, "\r\n"), "078051120"},
+		"percent trigger before":     {"path /a%20b\n" + lines(30000, "\n") + "SSN:+078051120\n" + lines(30000, "\n"), "078051120"},
+		"plus trigger after the MRN": {"MRN:+12345678\n" + lines(30000, "\n") + "query a+b ok\n" + lines(100, "\n"), "12345678"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if want := redact(tc.text); strings.Contains(want, tc.value) {
+				t.Fatalf("Redact itself leaves %q", tc.value)
+			}
+			for i, r := range []func(string) io.Reader{readers[0], readers[1]} {
+				got, masked, err := streamedSpans(t, chain, r(tc.text), 0, 0)
+				if err != nil || strings.Contains(got, tc.value) {
+					t.Fatalf("reader %d: err %v, %q in the clear %v", i, err, tc.value, strings.Contains(got, tc.value))
+				}
+				coversRedact(t, chain, tc.text, masked)
+			}
+		})
+	}
+
 	// A detector that reads more than a bounded context: one window is the
 	// whole text, so it is exact; over several, it is flagged.
 	t.Run("other detector", func(t *testing.T) {
@@ -201,6 +275,10 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 			"MRN" + string(rune(0xFF1A)) + "\n4481920", "MRN:" + string(rune(0xA0)) + "\n4481920",
 			"MRN:" + string(rune(0x200B)) + "\n4481920", string([]rune{0x60A3, 0x8005}) + "\n",
 			"key: \n", "note: \r\n", "a,b,c\r\n", "x = \n", "status: ok\r\n",
+			// Form encoding: one %XX or letter+letter anywhere makes every
+			// '+' a space for Redact.
+			"a+b", "q=a+b&ssn=078-05-1120", "SSN:+078051120", "MRN:+12345678", "x=1&y=2", "%20", "%2B",
+			"+1+415+555+0173", `\` + "u002b", "&#43;", "jane+doe@example.org", "DOB:+03/14/1985", "card+4111+1111+1111+1111",
 		}
 		rng := rand.New(rand.NewPCG(20261204, 1))
 		cases := 300
@@ -233,18 +311,23 @@ func TestRedactStreamMatchesRedact(t *testing.T) {
 					// any boundary byte in it.
 					b.WriteString("git@github.com:org{" + strings.Repeat("a", 40+rng.IntN(100)) + "/repo.git ")
 				case k < 16:
-					b.WriteString(pieces[rng.IntN(len(pieces))])
+					// Half the cases hold no '+', where the output must be
+					// Redact's exactly.
+					if piece := pieces[rng.IntN(len(pieces))]; n%2 == 1 || !formPlus(piece) {
+						b.WriteString(piece)
+					}
 				default: // plain prose lines, where the safe boundaries are
 					b.WriteString("the patient was seen today\n")
 				}
 			}
 			text := b.String()
 			want := redact(text)
-			got, err := streamed(t, chain, readers[n%len(readers)](text), chunk, reach)
+			got, masked, err := streamedSpans(t, chain, readers[n%len(readers)](text), chunk, reach)
 			if err == nil {
 				exact++
-				if got != want {
-					t.Fatalf("case %d: nil error, output differs from Redact\ntext %q\n got %q\nwant %q", n, text, got, want)
+				coversRedact(t, chain, text, masked)
+				if !formPlus(text) && got != want {
+					t.Fatalf("case %d: no '+', nil error, output differs from Redact\ntext %q\n got %q\nwant %q", n, text, got, want)
 				}
 				continue
 			}

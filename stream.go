@@ -58,12 +58,19 @@ const streamSettle = 64
 // before that ("MRN:", "Medical Record No. -"), where the MRN may continue on
 // the next line, or the 256 bytes before the break hold one of those four or
 // a non-ASCII character; or any of ! $ * < ? [ ] ^ ` { | } ~ and the ASCII
-// control characters other than tab and carriage return. Nothing the regex floor reads crosses one except a
-// bounded look back, which the next window rereads, so with a chain of Regex
-// detectors the output is exactly Redact's on the whole stream wherever a
-// safe boundary occurs at least every 64 KiB. A pattern rule that can hold
-// one of those bytes removes it from the set, and one that can match the
-// empty string or any ASCII byte leaves none.
+// control characters other than tab and carriage return. Nothing the regex
+// floor reads crosses one except a bounded look back, which the next window
+// rereads.
+//
+// The guarantee: with a chain of Regex detectors, wherever a safe boundary
+// occurs at least every 64 KiB, the stream masks every span Redact masks on
+// the whole text, and may mask more where a '+' could be a form-encoded
+// space; when the input holds no '+', as given or JSON- or HTML-escaped, its
+// output is exactly Redact's. (Redact reads every '+' as a space once a %XX
+// escape or a '+' between letters or digits occurs anywhere in the text, a
+// fact a window cannot know, so a window holding a '+' is read both ways.) A
+// pattern rule that can hold one of the boundary bytes removes it from the
+// set, and one that can match the empty string or any ASCII byte leaves none.
 //
 // A stretch with no safe boundary (64 KiB on one line with none of those
 // bytes, say, or a run of backslashes longer than the reread context) is not
@@ -163,6 +170,13 @@ func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, 
 		start := base == 0
 		// The boundaries are judged by the recognizers the Run read with; a
 		// pattern pack swapped in during the Run sends it round again.
+		//
+		// Where reading every '+' as a space changes how the window decodes,
+		// it is read both ways and every span either finds is masked: whether
+		// the whole stream reads '+' as a space turns on whether a %XX or a
+		// '+' between letters or digits occurs anywhere in it, before this
+		// window or after, and one of the two readings is that one.
+		form := plusMatters(text)
 		var spans []Span
 		var bounds *syncBytes
 		for try := 0; ; try++ {
@@ -170,20 +184,25 @@ func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, 
 			bounds = syncBytesOf(before)
 			var err error
 			spans, err = c.Run(ctx, text)
+			addErr(err)
+			if form && ctx.Err() == nil {
+				more, err := c.Run(context.WithValue(ctx, formPlusKey{}, formPlusKey{}), text)
+				addErr(err)
+				spans = merge(append(spans, more...))
+			}
 			if ctx.Err() != nil {
 				return fail(ctx.Err())
 			}
-			addErr(err)
 			if samePacks(before, c.regexPacks()) {
-				if bounds.others && !(start && eof) {
-					addErr(ErrWindowedDetector)
-				}
 				break
 			}
 			if try == 2 {
-				bounds = &syncBytes{} // no boundary is known to be safe
+				bounds = &syncBytes{others: bounds.others} // no boundary is known to be safe
 				break
 			}
+		}
+		if bounds.others && !(start && eof) {
+			addErr(ErrWindowedDetector)
 		}
 
 		if synced && !start && !settled(text, done) {
@@ -261,6 +280,29 @@ func (c *Chain) redactStream(ctx context.Context, dst io.Writer, src io.Reader, 
 		base += keep
 		done = cut - keep
 	}
+}
+
+// formPlusKey, set in a Run's context, makes a Regex read every '+' as a
+// space in the normalized view (normalizedViewForm). Only redactStream sets
+// it; the key is unexported, so no caller can.
+type formPlusKey struct{}
+
+// plusMatters reports whether reading every '+' as a space changes how text
+// decodes: only then can the two readings of a window differ. A '+' reaches
+// the percent stage as given or from a JSON or HTML escape.
+func plusMatters(text string) bool {
+	if !strings.ContainsAny(text, `+\&`) {
+		return false
+	}
+	view, _, ok := normalizedView(text)
+	if !ok {
+		view = text
+	}
+	form, _, ok := normalizedViewForm(text, true)
+	if !ok {
+		form = text
+	}
+	return view != form
 }
 
 // regexPacks returns, for each detector of the chain a Run reads with, the

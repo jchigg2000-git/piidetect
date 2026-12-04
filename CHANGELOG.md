@@ -9,8 +9,10 @@
   with a `MaskFunc`, its spans' offsets counted from the start of the stream. A window is written
   only up to a safe boundary — for the built-in types, a line break (LF or CRLF) not right after an
   MRN label and separator, or one of ``! $ * < ? [ ] ^ ` { | } ~`` — which no match, escape or
-  unbounded context read crosses, so with a chain of `Regex` detectors the output is exactly
-  `Redact`'s on the whole input when one occurs at least every 64 KiB. A stretch with none is not
+  unbounded context read crosses. With a chain of `Regex` detectors, wherever one occurs at least
+  every 64 KiB, the stream masks every span `Redact` masks on the whole text, and may mask more where
+  a `+` could be a form-encoded space; with no `+` in the input its output is exactly `Redact`'s.
+  `Redact` itself is unchanged. A stretch with none is not
   written: one `[REDACTED]` stands for it and the error includes the new `ErrNoSafeBoundary`, so
   ignoring the error leaks nothing from it. A chain holding any other detector gets the new
   `ErrWindowedDetector` from every stream longer than one window. Additive only; no new

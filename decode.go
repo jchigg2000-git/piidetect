@@ -45,8 +45,21 @@ import (
 // form-encoded space), or a character to fold; that keeps the second pass off
 // ordinary text.
 func normalizedView(text string) (view string, orig []int, ok bool) {
+	return normalizedViewForm(text, false)
+}
+
+// normalizedViewForm is normalizedView, reading every '+' as a space when
+// anyPlus is set rather than only once the text shows it is form-encoded.
+// Whether it shows that is a fact about the whole text, which a stream
+// window cannot know; read this way, the window finds what either reading
+// of the whole text would (see redactStream).
+func normalizedViewForm(text string, anyPlus bool) (view string, orig []int, ok bool) {
+	percent := percentDecodedAll
+	if anyPlus {
+		percent = percentDecodedForm
+	}
 	view = text
-	for _, stage := range [...]func(string) (string, []int, bool){jsonUnescaped, htmlUnescaped, percentDecodedAll, folded} {
+	for _, stage := range [...]func(string) (string, []int, bool){jsonUnescaped, htmlUnescaped, percent, folded} {
 		s, o, done := stage(view)
 		if !done {
 			continue
@@ -384,9 +397,19 @@ const percentRounds = 3
 // round finds came from a %2B, which is a plus. ok is false, and nothing is
 // allocated, when text has neither an escape nor a form-encoded space.
 func percentDecodedAll(text string) (dec string, orig []int, ok bool) {
-	dec, orig, ok = percentDecoded(text, true)
+	return percentDecodedRounds(text, false)
+}
+
+// percentDecodedForm is percentDecodedAll with every '+' read as a space,
+// whether or not the text otherwise looks form-encoded.
+func percentDecodedForm(text string) (dec string, orig []int, ok bool) {
+	return percentDecodedRounds(text, true)
+}
+
+func percentDecodedRounds(text string, anyPlus bool) (dec string, orig []int, ok bool) {
+	dec, orig, ok = percentDecoded(text, true, anyPlus)
 	for round := 1; ok && round < percentRounds; round++ {
-		d, o, more := percentDecoded(dec, false)
+		d, o, more := percentDecoded(dec, false, false)
 		if !more {
 			break
 		}
@@ -398,14 +421,14 @@ func percentDecodedAll(text string) (dec string, orig []int, ok bool) {
 // percentDecoded is text with each valid %XX escape replaced by its byte and,
 // when plus is set, each '+' by a space, plus orig as for normalizedView. ok is
 // false, and nothing is allocated, when text has neither (a '+' counts only
-// between two letters or digits).
-func percentDecoded(text string, plus bool) (dec string, orig []int, ok bool) {
+// between two letters or digits, unless anyPlus is set).
+func percentDecoded(text string, plus, anyPlus bool) (dec string, orig []int, ok bool) {
 	for i := 0; i < len(text) && !ok; i++ {
 		switch text[i] {
 		case '%':
 			ok = isEscape(text, i)
 		case '+':
-			ok = plus && i > 0 && i+1 < len(text) && isAlnum(text[i-1]) && isAlnum(text[i+1])
+			ok = plus && (anyPlus || i > 0 && i+1 < len(text) && isAlnum(text[i-1]) && isAlnum(text[i+1]))
 		}
 	}
 	if !ok {
