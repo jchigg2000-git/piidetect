@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **NPI:** the National Provider Identifier is a new built-in type, `TypeNPI` (`[NPI]`). Ten
+  digits are claimed only right after an NPI label (`NPI:`, `NPI-`, `National Provider
+  Identifier`, `"billingNpi":`, `renderingProviderNPI`, `referring_npi=`), and only when the CMS
+  check digit holds: Luhn over the value prefixed with `80840`, first digit 1 or 2. The check also
+  guards `NPI` spans from pattern rules. Presidio has no NPI entity, so none is mapped. Corpus 181
+  values, 0 missed, 0 FP, 0 traps fired.
+
 ## v0.4.0 — 2026-10-31
 
 ### Added

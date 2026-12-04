@@ -33,14 +33,16 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 
 ## §0 Do next
 
-> ### ▶ RESUME HERE — session handoff 2026-10-31
+> ### ▶ RESUME HERE — session handoff 2026-12-03
 >
-> **State:** `main` clean, CI green; released `v0.2.0`, `v0.3.0` and `v0.4.0` (MBI) 2026-10-31 — nothing
-> unreleased. Go floor 1.26; actions SHA-pinned; govulncheck in CI.
+> **State:** `main` clean locally, NPI unreleased (CHANGELOG `Unreleased`); released `v0.2.0`, `v0.3.0` and
+> `v0.4.0` (MBI) 2026-10-31. Go floor 1.26; actions SHA-pinned; govulncheck in CI.
 >
-> **▶ NEXT ACTION: none queued — every survey item has shipped; parked: streaming `io.Reader`, JSON value walking (§4).**
+> **▶ NEXT ACTION: tag `v0.5.0` for NPI when the owner wants it; parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
 >
 > #### What shipped
+> NPI: `TypeNPI` — ten digits after an NPI label, validated by the CMS check digit (Luhn with the
+> `80840` prefix, leading 1 or 2); type guard for pattern rules; corpus 181 values, 0 missed, 0 FP.
 > REC-5: `MBI` type (`TypeMBI`) — dashed uppercase anywhere, undashed or lowercase only after an
 > MBI/Medicare label; per-position validator; corpus 176 values, 0 missed, 0 FP. Released in `v0.4.0`.
 > Round 4: FP-2/FP-4 spaced SSN and phone shapes need a label (`call`/`text` added as phone cues);
@@ -83,6 +85,10 @@ Label-cued only; none of these widens an unlabelled shape.
 
 No open items.
 
+### Parked ideas
+- 💭 NPI by context rather than label: a FHIR identifier whose `system` is
+  `http://hl7.org/fhir/sid/us-npi` (either key order) and an X12 `NM1` segment's `XX` qualifier.
+
 ## §4 Robustness & API (API)
 
 No open items.
@@ -100,7 +106,7 @@ No open items.
 
 ## §6 Measurement (MEAS)
 
-Corpus now: 176 floor values, 0 missed, 0 FP, 0 traps fired; per-type and per-shape tables in
+Corpus now: 181 floor values, 0 missed, 0 FP, 0 traps fired; per-type and per-shape tables in
 `go test -v -run Corpus`; `PIIDETECT_CORPUS_RESULTS=path` writes per-entry JSON for the TypeScript
 port. CI: Go 1.26 + stable, actions pinned by SHA, pinned staticcheck and govulncheck (stable leg),
 coverage floor 90%.
