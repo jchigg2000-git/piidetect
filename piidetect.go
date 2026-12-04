@@ -82,6 +82,7 @@ var typeGuards = map[string]func(text string, start, end int) bool{
 	TypeIP:         validIP,
 	TypeIBAN:       ibanValid,
 	TypeMBI:        mbiValid,
+	TypeNPI:        npiValid,
 	// spaCy reads "ORD-290" as the airport code → LOCATION → ADDRESS; a real
 	// address never sits glued to a hyphenated identifier.
 	TypeAddress: notHyphenAdjacent,

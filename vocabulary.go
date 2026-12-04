@@ -14,6 +14,7 @@ const (
 	TypeMRN        = "MRN"
 	TypeDOB        = "DOB"
 	TypeMBI        = "MBI" // Medicare Beneficiary Identifier
+	TypeNPI        = "NPI" // National Provider Identifier
 	// The Presidio tier's alone: the regex floor claims neither.
 	TypePersonName = "PERSON_NAME"
 	TypeAddress    = "ADDRESS"

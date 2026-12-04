@@ -174,6 +174,36 @@ func TestMBIForms(t *testing.T) {
 	}
 }
 
+// An NPI is claimed only after an NPI label and only when its check digit,
+// Luhn over the value prefixed with 80840, holds; 1234567893 is the worked
+// example in the CMS check-digit description. Unlabelled, a failed check, a
+// leading digit other than 1 or 2, or a value glued to a hyphenated
+// identifier is not one.
+func TestNPIForms(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"NPI: 1234567893", "NPI: [NPI]"},
+		{"NPI 1234567893 on file", "NPI [NPI] on file"},
+		{"NPI#1111111112", "NPI#[NPI]"},
+		{"NPI-1234567893", "NPI-[NPI]"},
+		{"NPI is 2000000002", "NPI is [NPI]"},
+		{`{"billingNpi":"2222222228"}`, `{"billingNpi":"[NPI]"}`},
+		{"rendering_npi=1000000004", "rendering_npi=[NPI]"},
+		{"National Provider Identifier: 1987654328", "National Provider Identifier: [NPI]"},
+		{"<npi>1231231238</npi>", "<npi>[NPI]</npi>"},
+		{"NPI: １２３４５６７８９３", "NPI: [NPI]"},
+		{"NPI: 1234567894", "NPI: 1234567894"},
+		{"NPI: 3000000000", "NPI: 3000000000"},
+		{"job 1234567893 queued", "job 1234567893 queued"},
+		{"SNPI 1234567893", "SNPI 1234567893"},
+		{"NPI 1234567893-01", "NPI 1234567893-01"},
+		{"NPI: ORD-1234567893", "NPI: ORD-1234567893"},
+	} {
+		if got, _ := New().Redact(context.Background(), c.in); got != c.want {
+			t.Errorf("Redact(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 // An SSN or NANP number spaced only, with no label, has the shape of log
 // counters and size lists, and a run of port numbers passes Luhn with an
 // issuer prefix no network uses. Labelled, cued ("call", "text"), dashed,

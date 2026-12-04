@@ -211,6 +211,13 @@ func builtinRecognizers() []recognizer {
 		{typ: "MBI", confidence: 0.85,
 			re:       regexp.MustCompile(`(?i)\b` + mbiHead + mbiMid + mbiTail + `\b`),
 			validate: mbiValid, cues: mbiCues},
+		// National Provider Identifier, ten digits, only right after an NPI
+		// label ("NPI: …", {"billingNpi":"…"}): unlabelled, ten digits are a
+		// phone number, a timestamp or an account number as often, and one in
+		// ten passes the check digit by chance.
+		{typ: "NPI", confidence: 0.85,
+			re:       regexp.MustCompile(`\b\d{10}\b`),
+			validate: npiValid, cues: npiCues},
 	}
 	for i := range recs {
 		recs[i] = recs[i].withNeeds()
@@ -482,7 +489,13 @@ func (rec recognizer) hits(text string) [][]int {
 // note) is punctuation, not part of an identifier, and does not count; nor
 // does one joining a label to its value ("SSN-219-09-9999").
 func notHyphenAdjacent(text string, start, end int) bool {
-	if start > 0 && text[start-1] == '-' && (start < 2 || isAlnum(text[start-2])) && !hyphenLabel(text, start-1) {
+	return notHyphenAdjacentTo(text, start, end, hyphenLabels)
+}
+
+// notHyphenAdjacentTo is notHyphenAdjacent with its own set of labels that may
+// be joined to the value by a hyphen.
+func notHyphenAdjacentTo(text string, start, end int, labels map[string]bool) bool {
+	if start > 0 && text[start-1] == '-' && (start < 2 || isAlnum(text[start-2])) && !hyphenLabel(text, start-1, labels) {
 		return false
 	}
 	if end < len(text) && text[end] == '-' && (end+1 >= len(text) || isAlnum(text[end+1])) {
@@ -500,8 +513,8 @@ var hyphenLabels = map[string]bool{
 }
 
 // hyphenLabel reports whether the hyphen at text[i] closes a whole word that
-// is one of hyphenLabels.
-func hyphenLabel(text string, i int) bool {
+// is one of labels.
+func hyphenLabel(text string, i int, labels map[string]bool) bool {
 	j := i
 	for j > 0 && i-j <= 6 && isAlpha(text[j-1]) {
 		j--
@@ -509,7 +522,7 @@ func hyphenLabel(text string, i int) bool {
 	if j > 0 && isAlnum(text[j-1]) {
 		return false
 	}
-	return hyphenLabels[strings.ToLower(text[j:i])]
+	return labels[strings.ToLower(text[j:i])]
 }
 
 // ssnValid rejects numbers the SSA never issues (area 000 or 666, group 00,
@@ -774,6 +787,46 @@ func mbiDashedValid(text string, start, end int) bool {
 	}
 	v := text[start:end]
 	return v == strings.ToUpper(v) || labelledBy(text, start, mbiCues)
+}
+
+// npiCues are the labels that make ten bare digits an NPI. The short ones may
+// follow a camelCase hump or an underscore, as claim keys spell them
+// (billingNpi, renderingProviderNPI, rendering_npi).
+var npiCues = []cue{
+	{"npi", cueWordOrHump}, {"npis", cueWordOrHump}, {"npi no", cueWordOrHump}, {"npi number", cueWordOrHump},
+	{"npi id", cueWordOrHump}, {"npinumber", cueWordOrHump}, {"npi_number", cueWordOrHump},
+	{"national provider id", cueWord}, {"national provider identifier", cueWord},
+	{"national provider number", cueWord}, {"nationalprovideridentifier", cueAnywhere},
+	{"national_provider_identifier", cueAnywhere},
+}
+
+// npiHyphenLabels lets an NPI be joined to its own label by a hyphen
+// (NPI-1234567893), and to no other word.
+var npiHyphenLabels = map[string]bool{"npi": true}
+
+// npiValid checks a National Provider Identifier: ten digits, the first 1 or 2
+// (the only leading digits CMS issues), and the tenth the Luhn check digit of
+// the nine before it, computed as though they were preceded by 80840, the
+// health-industry prefix an NPI carries when used as a card issuer
+// identifier. The prefix adds a constant 24 to the Luhn sum. A value glued to
+// a hyphenated identifier other than its own label is not one.
+func npiValid(text string, start, end int) bool {
+	d := digitsOf(text[start:end])
+	if len(d) != 10 || (d[0] != '1' && d[0] != '2') {
+		return false
+	}
+	sum := 24
+	for i := 9; i >= 0; i-- {
+		n := int(d[i] - '0')
+		if (9-i)%2 == 1 {
+			n *= 2
+			if n > 9 {
+				n -= 9
+			}
+		}
+		sum += n
+	}
+	return sum%10 == 0 && notHyphenAdjacentTo(text, start, end, npiHyphenLabels)
 }
 
 func dobCue(text string, start, _ int) bool { return labelledBy(text, start, dobCues) }
