@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.0.0 — 2026-12-03
 
 The API settled for v1. The regex floor's detection is unchanged: the corpus reads exactly as in
 v0.5.0. One output change is deliberate: Presidio's `MEDICAL_LICENSE` is now reported as

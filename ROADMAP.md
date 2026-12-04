@@ -40,7 +40,7 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > the foreman's check before push. Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable
 > version" check stays unticked until a `v1` tag.
 >
-> **▶ NEXT ACTION: review and push the v1 API pass; then REL-2, the `v1.0.0` tag, on the owner's word (§7); parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
+> **▶ NEXT ACTION: none owed. `v1.0.0` is tagged (2026-12-03); parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
 >
 > #### What shipped
 > v1 API pass (owner: *"yeah go fix everything and clear v1"*): `Presidio.EntityMap` +
@@ -129,15 +129,15 @@ repo's session re-scores with the results file.
 
 ## §7 Release (REL)
 
-- ⬜ **REL-2** tag `v1.0.0` — the tag awaits the owner's word. The blockers listed at `v0.5.0` are
-  cleared by the v1 API pass and its review round. Left as is for the owner, none blocking:
-  `LOCATION` → `ADDRESS` in the default entity map (names a city as an address; changing it changes
-  output); the `Type…` constants are untyped strings rather than a named type; a `Presidio`'s URL
-  is unexported, so only `NewPresidio` makes a usable one; no sentinel or typed error yet for text
-  over `MaxChars` (it can be added after `v1` without breaking).
+No open items. `v1.0.0` is tagged. Left as they are at v1, each changeable later without breaking
+callers: `LOCATION` → `ADDRESS` in the default entity map (a reported type may change in a minor
+release; callers pin it with their own `EntityMap`); a `Presidio`'s URL is unexported, so only
+`NewPresidio` makes a usable one; no typed error yet for text over `MaxChars`. The `Type…` constants
+stay plain strings by design: the set is open-ended.
 
 ## §8 Open-decisions index
 
+- ~~**REL-2** tag `v1.0.0`?~~ **CLOSED 2026-12-03 (owner):** yes, after the v1 API pass and its review ("go fix everything and clear v1"; "push it yourself").
 - ~~**REL-1** tag `v0.2.0` now, or after the breaking batch?~~ **CLOSED 2026-10-31 (owner):** tag `v0.2.0` now; breaking batch is `v0.3.0`.
 - ~~**FP-2 / FP-4** label required for space-only SSN and phone shapes?~~ **CLOSED 2026-10-31 (owner):** yes.
 - ~~**FP-6** tighter card issuer prefixes?~~ **CLOSED 2026-10-31 (owner):** yes.
