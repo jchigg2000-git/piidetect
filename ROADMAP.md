@@ -41,7 +41,7 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > version" check stays unticked until a `v1` tag.
 >
 > **▶ NEXT ACTION: none owed. `v1.1.0` is tagged (2026-12-04): `Chain.RedactStream` / `RedactStreamWith`
-> (CHANGELOG `v1.1.0`). Since then, recall fixes on `main` under CHANGELOG `Unreleased`, untagged
+> (CHANGELOG `v1.1.0`). Since then, recall and precision fixes on `main` under CHANGELOG `Unreleased`, untagged
 > (tagging is the owner's call). Parked: JSON value walking (§4), NPI context labels (§3).**
 >
 > #### What shipped

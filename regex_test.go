@@ -300,6 +300,29 @@ func TestMarkdownEmphasizedLabels(t *testing.T) {
 	}
 }
 
+// A dotted quad right after a version label is a version, not an address:
+// every .NET stack trace names assemblies with "Version=7.0.0.0". A real
+// address after a word that merely ends in "version" is still one.
+func TestVersionLabelIsNotIP(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"System.Private.CoreLib, Version=7.0.0.0, Culture=neutral", "System.Private.CoreLib, Version=7.0.0.0, Culture=neutral"},
+		{`[assembly: AssemblyVersion("1.0.0.0")]`, `[assembly: AssemblyVersion("1.0.0.0")]`},
+		{"<FileVersion>2.1.3.4</FileVersion>", "<FileVersion>2.1.3.4</FileVersion>"},
+		{`{"version":"1.2.3.4"}`, `{"version":"1.2.3.4"}`},
+		{"OS version: 10.0.0.1", "OS version: 10.0.0.1"},
+		{"os_version = 4.18.2.1", "os_version = 4.18.2.1"},
+		// Still addresses.
+		{"conversion 10.1.2.3", "conversion [IP]"},
+		{"version 2 from 10.1.2.3", "version 2 from [IP]"},
+		{"Version= ok, host=10.1.2.3", "Version= ok, host=[IP]"},
+		{"server 10.1.2.3 down", "server [IP] down"},
+	} {
+		if got, _ := New().Redact(context.Background(), c.in); got != c.want {
+			t.Errorf("Redact(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 // After a birth cue a DOB may be a timestamp (masked whole, time and zone
 // included) or compact YYYYMMDD; after the MRN label the value may carry a
 // letter prefix or internal hyphens. Unlabelled, neither date shape is claimed.

@@ -7,6 +7,11 @@
 - **Labels in Markdown emphasis:** a value after an SSN, phone, DOB, MBI or NPI label set in bold
   or italics (`**SSN:** 078051120`, `**DOB**: 1985-03-14`, `*Phone:* 415 555 0173`) was left in the
   clear, because the `*` between label and value hid the label. It is now masked. Corpus unchanged.
+- **Versions read as IP addresses:** a dotted quad right after a version label was masked as `IP`:
+  every assembly in a .NET stack trace (`Version=7.0.0.0, Culture=neutral`), `AssemblyVersion("1.0.0.0")`,
+  `"version":"1.2.3.4"`. It is now left alone, for every detector's `IP` span. A word that merely
+  ends in "version" (`conversion 10.1.2.3`) is no label. New corpus trap
+  `trap_dotnet_assembly_version`.
 
 ## v1.1.0 — 2026-12-04
 

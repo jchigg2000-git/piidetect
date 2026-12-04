@@ -1031,11 +1031,30 @@ func validIP(text string, start, end int) bool {
 		if end+1 < len(text) && text[end] == '.' && isDigit(text[end+1]) {
 			return false
 		}
-		if productVersion(text, start) {
+		if productVersion(text, start) || versionLabelled(text, start) {
 			return false
 		}
 	}
 	return true
+}
+
+// versionLabelled reports whether the value at start sits right after a
+// version label: a word ending in "version" ("Version", "AssemblyVersion",
+// "os_version", but not "conversion"), then at most four bytes of space,
+// quotes, "=", ":", "(" or ">". .NET names every assembly in a stack trace
+// "Version=7.0.0.0", which has the shape of an IPv4 address. It reads at most
+// 11 bytes before the value.
+func versionLabelled(text string, start int) bool {
+	i := start
+	for i > 0 && start-i < 4 && strings.IndexByte(" \t\"'=:(>", text[i-1]) >= 0 {
+		i--
+	}
+	const label = "version"
+	if i < len(label) || !strings.EqualFold(text[i-len(label):i], label) {
+		return false
+	}
+	v := i - len(label)
+	return v == 0 || !isAlpha(text[v-1]) || (isLower(text[v-1]) && text[v] == 'V')
 }
 
 // productVersion reports whether the value at start is the version of a
