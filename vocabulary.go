@@ -1,5 +1,7 @@
 package piidetect
 
+import "maps"
+
 // The built-in type names: the Span.Type the regex floor and the mapped
 // Presidio entities claim, and so the placeholder Mask writes ("[SSN]"). Use
 // them for Chain.Disable, pattern rules and switches on Span.Type; a pattern
@@ -20,24 +22,14 @@ const (
 	TypeAddress    = "ADDRESS"
 )
 
-// Presidio vocabulary: the mapping between a presidio-analyzer sidecar's
-// entity types and this package's own, plus the score gate applied to its
-// results. Exported because extending the map is how you teach the Presidio
-// tier a new type — but note that a type added here bypasses typeGuards
-// unless you also add a validator there.
+// DefaultPresidioScoreGate is the score a Presidio result must reach to be
+// kept, unless a threshold rule sets another for its type.
+const DefaultPresidioScoreGate = 0.4
 
-// PresidioDefaultScoreGate is the acceptance threshold applied to Presidio
-// results unless a threshold rule lowers it for a specific type.
-const PresidioDefaultScoreGate = 0.4
-
-// PresidioEntityMap normalizes Presidio entity types onto this package's
-// vocabulary. Types mapping to "" are dropped: DATE_TIME in particular is
-// false-positive noise against semver strings and order numbers.
-//
-// NewPresidio (and so NewWithPresidio) copies this map, so edits must come before
-// construction: a running Presidio never reads the global, and a later edit
-// reaches only the instances built after it.
-var PresidioEntityMap = map[string]string{
+// presidioEntities is the default entity map. It is never modified:
+// DefaultPresidioEntityMap hands out copies, and a Presidio with no EntityMap
+// reads it directly.
+var presidioEntities = map[string]string{
 	"PERSON":          TypePersonName,
 	"LOCATION":        TypeAddress,
 	"EMAIL_ADDRESS":   TypeEmail,
@@ -51,6 +43,22 @@ var PresidioEntityMap = map[string]string{
 	"DATE_TIME":       "",
 	"URL":             "",
 	"NRP":             "",
+}
+
+// DefaultPresidioEntityMap returns a new copy of the map a Presidio uses when
+// its EntityMap is nil: presidio-analyzer entity types to this package's
+// types. A type mapped to "" is dropped: DATE_TIME in particular is
+// false-positive noise against semver strings and order numbers. Change the
+// copy and set it as a Presidio's EntityMap to accept another entity type:
+//
+//	p := piidetect.NewPresidio("http://localhost:5002")
+//	p.EntityMap = piidetect.DefaultPresidioEntityMap()
+//	p.EntityMap["US_PASSPORT"] = "PASSPORT"
+//
+// A type this package has no validator for, such as one added this way, is
+// accepted on the sidecar's score alone.
+func DefaultPresidioEntityMap() map[string]string {
+	return maps.Clone(presidioEntities)
 }
 
 // runeToByteOffsets maps each rune index (plus one past the end) to its byte

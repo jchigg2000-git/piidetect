@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -21,13 +20,10 @@ import (
 // rules set the per-type score gate, so a pack extends and retunes Presidio
 // without a container restart.
 //
-// [PresidioEntityMap] maps the sidecar's entity types onto this package's,
-// and [PresidioDefaultScoreGate] is the default score gate. NewPresidio
-// copies the map, so edit PresidioEntityMap before constructing: a later edit
-// reaches only the instances built after it.
-//
 // The exported fields are optional settings in the manner of Chain's, each
-// with a zero value that means the default. Set them before the first Detect.
+// with a zero value that means the default. Set them before the first Detect
+// and do not change them after. Detect and SetPatternPack are safe to call
+// from several goroutines at once, each other included.
 type Presidio struct {
 	// Language is the analyzer language sent with each request and declared
 	// by the pack's ad-hoc recognizers; "" means "en". The sidecar must have
@@ -41,10 +37,14 @@ type Presidio struct {
 	// Longer text is not sent: Detect returns an error, so the caller's
 	// fail-closed path applies rather than a sidecar 500.
 	MaxChars int
+	// EntityMap maps presidio-analyzer entity types to the Span.Type each is
+	// reported as. An entity type mapped to "" is dropped, and so is one
+	// missing from the map unless a pack rule declares it. Nil means
+	// DefaultPresidioEntityMap(); Detect only reads the map.
+	EntityMap map[string]string
 
-	url      string
-	entities map[string]string // PresidioEntityMap as of construction
-	pack     atomic.Pointer[compiledPack]
+	url  string
+	pack atomic.Pointer[compiledPack]
 }
 
 // DefaultPresidioMaxChars is Presidio.MaxChars when unset: spaCy's default
@@ -62,9 +62,10 @@ type compiledPack struct {
 }
 
 // NewPresidio returns a Presidio for the sidecar at url
-// (e.g. "http://localhost:5002"); a trailing slash is ignored.
+// (e.g. "http://localhost:5002"), every setting at its default; a trailing
+// slash on url is ignored.
 func NewPresidio(url string) *Presidio {
-	p := &Presidio{url: strings.TrimRight(url, "/"), entities: maps.Clone(PresidioEntityMap)}
+	p := &Presidio{url: strings.TrimRight(url, "/")}
 	p.pack.Store(&compiledPack{})
 	return p
 }
@@ -81,51 +82,18 @@ func (p *Presidio) language() string {
 
 // SetPatternPack atomically swaps in the pack sent with each request: regex
 // and deny-list rules as ad-hoc recognizers, threshold rules as per-type score
-// gates; allow-list rules are the Chain's and are skipped here. A rule it
-// cannot send — an unknown kind, a regex, deny-list or threshold rule with no
-// type, an empty regex or deny list, a confidence outside [0, 1] or a
-// threshold outside (0, 1] — rejects the whole pack, and the previous one
-// stays in force.
+// gates; allow-list rules are the Chain's and are skipped here. A rule that is
+// not well formed (see PatternRule) rejects the whole pack, and the previous
+// one stays in force.
 //
 // Regex rules are not compiled here: the sidecar reads them as Python
 // regular expressions, which accept constructs RE2 does not.
 func (p *Presidio) SetPatternPack(rules []PatternRule) error {
-	for _, r := range rules {
-		if err := r.presidioInvalid(); err != "" {
-			return fmt.Errorf("pattern %s (%s): %s", r.ID, r.Type, err)
-		}
+	if err := checkRules(rules); err != nil {
+		return err
 	}
-	p.pack.Store(compilePack(rules, p.language()))
+	p.pack.Store(compilePack(clonePack(rules), p.language()))
 	return nil
-}
-
-// presidioInvalid says why Presidio cannot send r, or "" when it can.
-func (r PatternRule) presidioInvalid() string {
-	switch {
-	case r.isRegex():
-		if r.Regex == "" {
-			return "empty regex"
-		}
-		if r.Confidence < 0 || r.Confidence > 1 {
-			return fmt.Sprintf("confidence %v outside [0, 1]", r.Confidence)
-		}
-	case r.Kind == "deny_list":
-		if len(r.DenyList) == 0 {
-			return "empty deny list"
-		}
-	case r.Kind == "threshold":
-		if r.Threshold <= 0 || r.Threshold > 1 {
-			return fmt.Sprintf("threshold %v outside (0, 1]", r.Threshold)
-		}
-	case r.Kind == "allow_list":
-		return ""
-	default:
-		return fmt.Sprintf("unknown kind %q", r.Kind)
-	}
-	if r.Type == "" {
-		return "no type"
-	}
-	return ""
 }
 
 func compilePack(rules []PatternRule, lang string) *compiledPack {
@@ -146,14 +114,14 @@ func compilePack(rules []PatternRule, lang string) *compiledPack {
 				rec["context"] = r.Context
 			}
 			c.adhoc = append(c.adhoc, rec)
-		case r.Kind == "deny_list":
+		case r.Kind == KindDenyList:
 			c.adhoc = append(c.adhoc, map[string]any{
 				"name":               "pack-" + r.ID,
 				"supported_language": lang,
 				"supported_entity":   r.Type,
 				"deny_list":          r.DenyList,
 			})
-		case r.Kind == "threshold":
+		case r.Kind == KindThreshold:
 			if g, ok := c.gates[r.Type]; !ok || r.Threshold < g {
 				c.gates[r.Type] = r.Threshold
 			}
@@ -200,15 +168,15 @@ func (p *Presidio) Detect(ctx context.Context, text string) ([]Span, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	entities := p.entities
+	entities := p.EntityMap
 	if entities == nil {
-		entities = PresidioEntityMap // zero Presidio: no URL, so its request fails first
+		entities = presidioEntities
 	}
 
 	// The request-level threshold must sit at the lowest gate so a lowered
 	// per-type gate actually receives candidates; everything else is
 	// re-filtered per type below.
-	reqThreshold := PresidioDefaultScoreGate
+	reqThreshold := DefaultPresidioScoreGate
 	for _, g := range pack.gates {
 		if g < reqThreshold {
 			reqThreshold = g
@@ -262,8 +230,8 @@ func (p *Presidio) Detect(ctx context.Context, text string) ([]Span, error) {
 		if !mapped {
 			// Only OUR pack's ad-hoc types come back verbatim. An unmapped
 			// Presidio built-in (US_ITIN fired first) would bypass the
-			// chain-level typeGuards — it must join PresidioEntityMap
-			// (vocabulary.go) before it can claim spans.
+			// chain-level typeGuards — it must be in the EntityMap before
+			// it can claim spans.
 			if !pack.types[r.EntityType] {
 				continue
 			}
@@ -275,7 +243,7 @@ func (p *Presidio) Detect(ctx context.Context, text string) ([]Span, error) {
 		if r.Start < 0 || r.End > len(runeToByte)-1 || r.Start >= r.End {
 			continue
 		}
-		gate := PresidioDefaultScoreGate
+		gate := DefaultPresidioScoreGate
 		if g, ok := pack.gates[typ]; ok {
 			gate = g
 		}

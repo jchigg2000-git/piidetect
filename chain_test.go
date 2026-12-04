@@ -100,7 +100,7 @@ func TestChainTypeGuardsKeepOtherEnginesForms(t *testing.T) {
 }
 
 func TestMergeKeepsDisjointSpans(t *testing.T) {
-	spans := Merge([]Span{
+	spans := merge([]Span{
 		{Start: 20, End: 30, Type: "EMAIL"},
 		{Start: 0, End: 10, Type: "SSN"},
 	})
@@ -178,8 +178,9 @@ func TestChainGuardsRejectNumbersNoNetworkIssues(t *testing.T) {
 }
 
 // Run returns one error: each failing detector's *DetectorError, found with
-// errors.As, while the floor still redacts. A pack Presidio cannot send is
-// rejected by its SetPatternPack and reported the same way on every Run.
+// errors.As, while the floor still redacts. A well-formed pack one detector
+// rejects is that detector's *DetectorError from SetPatternPack, and Run
+// reports it the same way on every call.
 func TestChainJoinsDetectorErrorsAndFloorStillRedacts(t *testing.T) {
 	boom := errors.New("connection refused")
 	p := NewPresidio("http://127.0.0.1:0")
@@ -189,20 +190,94 @@ func TestChainJoinsDetectorErrorsAndFloorStillRedacts(t *testing.T) {
 		fakeDetector{name: "buggy", spans: []Span{{Start: 0, End: 99, Type: "PERSON_NAME"}}},
 		p,
 	}}
-	bad := []PatternRule{{ID: "x", Type: "MRN", Kind: "regexp", Regex: `MRN\d+`}}
-	if err := p.SetPatternPack(bad); err == nil || !strings.Contains(err.Error(), `unknown kind "regexp"`) {
-		t.Errorf("Presidio.SetPatternPack = %v, want the unknown kind rejected", err)
+	// A lookbehind is Python regex, not RE2: the sidecar takes the rule, the
+	// Regex rejects it.
+	pack := []PatternRule{{ID: "x", Type: "MRN", Regex: `(?<=MRN)\d+`}}
+	var de *DetectorError
+	if err := c.SetPatternPack(pack); !errors.As(err, &de) || de.Detector != "regex" || !strings.Contains(err.Error(), "pattern x (MRN)") {
+		t.Errorf("SetPatternPack = %v, want the regex's rejection naming the rule", err)
 	}
-	c.SetPatternPack(bad)
+	if got := len(p.pack.Load().rules); got != 1 {
+		t.Errorf("the Presidio that accepted the pack holds %d rules, want 1", got)
+	}
 	clean, err := c.Redact(context.Background(), "ssn 078-05-1120")
 	if want := "ssn [SSN]"; clean != want {
 		t.Errorf("got %q, want %q: the floor must redact when a detector fails", clean, want)
 	}
-	var de *DetectorError
-	if !errors.As(err, &de) || de.Detector != "presidio" || !strings.Contains(de.Error(), "pattern pack not applied") {
-		t.Errorf("first DetectorError = %v, want presidio's pack rejection", de)
+	if !errors.As(err, &de) || de.Detector != "regex" || !strings.Contains(de.Error(), "pattern pack not applied") {
+		t.Errorf("first DetectorError = %v, want the regex's pack rejection", de)
 	}
 	if !errors.Is(err, boom) || !errors.Is(err, ErrSpanOutOfRange) {
 		t.Errorf("err = %v, want the sidecar failure and the out-of-range spans", err)
+	}
+}
+
+// A pack with a malformed rule is rejected whole by the chain: nothing it
+// carries is applied, the previous pack stays, the error names the rule, and
+// Run reports it until a well-formed pack replaces it.
+func TestChainRejectsMalformedPackWhole(t *testing.T) {
+	ctx := context.Background()
+	c := &Chain{Detectors: []Detector{NewRegex()}}
+	good := []PatternRule{
+		{ID: "emp", Type: "EMPLOYEE_ID", Regex: `\bEMP\d{6}\b`},
+		{ID: "ours", Type: TypeEmail, Kind: KindAllowList, AllowList: []string{"support@example.com"}},
+	}
+	if err := c.SetPatternPack(good); err != nil {
+		t.Fatalf("good pack: %v", err)
+	}
+	bad := []PatternRule{
+		{ID: "emp2", Type: "EMPLOYEE_ID", Regex: `\bE\d{6}\b`},
+		{ID: "typo", Type: TypeEmail, Kind: "alow_list", AllowList: []string{"jane.doe@example.org"}},
+	}
+	err := c.SetPatternPack(bad)
+	if err == nil || !strings.Contains(err.Error(), `pattern typo (EMAIL): unknown kind "alow_list"`) {
+		t.Fatalf("SetPatternPack = %v, want the typo named", err)
+	}
+	var de *DetectorError
+	if errors.As(err, &de) {
+		t.Errorf("a malformed pack is the chain's rejection, not %s's", de.Detector)
+	}
+	text := "EMP123456 wrote support@example.com and E123456"
+	got, runErr := c.Redact(ctx, text)
+	if want := "[EMPLOYEE_ID] wrote support@example.com and E123456"; got != want {
+		t.Errorf("after a rejected pack Redact = %q, want the previous pack's %q", got, want)
+	}
+	if runErr == nil || !strings.Contains(runErr.Error(), "alow_list") {
+		t.Errorf("Run = %v, want the rejection reported", runErr)
+	}
+	if err := c.SetPatternPack(good); err != nil {
+		t.Fatal(err)
+	}
+	if _, runErr := c.Run(ctx, text); runErr != nil {
+		t.Errorf("a well-formed pack must clear the rejection, got %v", runErr)
+	}
+}
+
+// A zero DetectorError, or one with no cause, prints rather than panics.
+func TestDetectorErrorZeroValue(t *testing.T) {
+	if got := (&DetectorError{}).Error(); got == "" {
+		t.Error("empty message")
+	}
+	if got := (&DetectorError{Detector: "x"}).Error(); got != "x: failed" {
+		t.Errorf("Error = %q", got)
+	}
+	if (&DetectorError{}).Unwrap() != nil {
+		t.Error("Unwrap of no cause must be nil")
+	}
+}
+
+// A span found in the normalized text (here behind an en dash) comes back from
+// Run and Regex.Detect equal to the Span a caller would write: no internal
+// state rides along to break == or reflect.DeepEqual.
+func TestReturnedSpansCompareEqual(t *testing.T) {
+	text := "ssn 219–09–9999"
+	want := Span{Start: 4, End: len(text), Type: TypeSSN, Confidence: 0.9, Detector: "regex"}
+	spans, err := New().Run(context.Background(), text)
+	if err != nil || len(spans) != 1 || spans[0] != want {
+		t.Errorf("Run = %+v, %v; want [%+v]", spans, err, want)
+	}
+	spans, _ = NewRegex().Detect(context.Background(), text)
+	if len(spans) != 1 || spans[0] != want {
+		t.Errorf("Regex.Detect = %+v, want [%+v]", spans, want)
 	}
 }

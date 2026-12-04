@@ -1,0 +1,7 @@
+[
+  {"id": "emp-id", "type": "EMPLOYEE_ID", "regex": "\\bEMP\\d{6}\\b", "confidence": 0.9},
+  {"id": "mrn-alt", "type": "MRN", "kind": "regex", "regex": "\\bMRN\\d+\\b", "context": ["mrn", "medical record"]},
+  {"id": "names", "type": "PERSON_NAME", "kind": "deny_list", "deny_list": ["Diego Mensah", "Kofi Novak"]},
+  {"id": "names-gate", "type": "PERSON_NAME", "kind": "threshold", "threshold": 0.25},
+  {"id": "not-ours", "type": "EMAIL", "kind": "allow_list", "allow_list": ["support@example.com"]}
+]

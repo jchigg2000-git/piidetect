@@ -49,7 +49,7 @@ func TestWindowedViewMatchesFullRead(t *testing.T) {
 			if got, want := chainJudged(text, win), chainJudged(text, full); !slices.Equal(got, want) {
 				t.Errorf("%s: chain spans differ on %q:\nwindowed %+v\n   whole %+v", name, clip(text), got, want)
 			}
-			if got, want := unchecked(Merge(win)), unchecked(Merge(full)); !slices.Equal(got, want) {
+			if got, want := unchecked(merge(win)), unchecked(merge(full)); !slices.Equal(got, want) {
 				t.Errorf("%s: Detect spans differ on %q:\nwindowed %+v\n   whole %+v", name, clip(text), got, want)
 			}
 			compared++
@@ -166,7 +166,7 @@ func chainJudged(text string, spans []Span) []Span {
 		}
 		kept = append(kept, sp)
 	}
-	return unchecked(Merge(kept))
+	return unchecked(merge(kept))
 }
 
 // unchecked clears the flag the chain reads before merging, which a merged

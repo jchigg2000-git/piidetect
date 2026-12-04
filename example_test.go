@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -109,11 +110,40 @@ func ExampleRegex_SetPatternPack() {
 // still masked.
 func ExampleChain_SetPatternPack() {
 	chain := piidetect.New()
-	chain.SetPatternPack([]piidetect.PatternRule{
-		{ID: "not-ours", Type: "EMAIL", Kind: "allow_list", AllowList: []string{"support@example.com"}},
+	err := chain.SetPatternPack([]piidetect.PatternRule{
+		{ID: "not-ours", Type: piidetect.TypeEmail, Kind: piidetect.KindAllowList, AllowList: []string{"support@example.com"}},
 	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
 	clean, _ := chain.Redact(context.Background(),
 		"Write to support@example.com, not jane.doe@example.org.")
 	fmt.Println(clean)
 	// Output: Write to support@example.com, not [EMAIL].
+}
+
+// A pattern pack can be kept as JSON and loaded at runtime. "kind" is one of
+// the RuleKind strings, and a regex rule may leave it out.
+func ExamplePatternRule() {
+	stored := `[
+		{"id": "emp-id", "type": "EMPLOYEE_ID", "regex": "\\bEMP\\d{6}\\b", "confidence": 0.9},
+		{"id": "not-ours", "type": "EMAIL", "kind": "allow_list", "allow_list": ["support@example.com"]}
+	]`
+	var pack []piidetect.PatternRule
+	if err := json.Unmarshal([]byte(stored), &pack); err != nil {
+		fmt.Println(err)
+		return
+	}
+	chain := piidetect.New()
+	if err := chain.SetPatternPack(pack); err != nil {
+		fmt.Println(err)
+		return
+	}
+	clean, _ := chain.Redact(context.Background(), "EMP123456 wrote support@example.com")
+	fmt.Println(pack[1].Kind == piidetect.KindAllowList)
+	fmt.Println(clean)
+	// Output:
+	// true
+	// [EMPLOYEE_ID] wrote support@example.com
 }

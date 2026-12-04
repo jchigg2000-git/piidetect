@@ -35,14 +35,19 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 
 > ### ▶ RESUME HERE — session handoff 2026-12-03
 >
-> **State:** `main` clean, CI green; released `v0.5.0` (NPI) 2026-12-03 — nothing unreleased
-> (`gorelease -base=v0.4.0`: `TypeNPI` added, compatible). Earlier: `v0.2.0`–`v0.4.0` 2026-10-31.
-> Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable version"
-> check stays unticked until a `v1` tag.
+> **State:** released `v0.5.0` (NPI) 2026-12-03. On local `main`, not yet pushed: the v1 API pass
+> (CHANGELOG `Unreleased`, breaking; corpus unchanged), awaiting a fresh review of the diff before
+> push. Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable
+> version" check stays unticked until a `v1` tag.
 >
-> **▶ NEXT ACTION: owner's call on REL-2 (`v1.0.0`, §7); parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
+> **▶ NEXT ACTION: review and push the v1 API pass; then REL-2, the `v1.0.0` tag, on the owner's word (§7); parked: streaming `io.Reader`, JSON value walking (§4), NPI context labels (§3).**
 >
 > #### What shipped
+> v1 API pass (owner: *"yeah go fix everything and clear v1"*): `Presidio.EntityMap` +
+> `DefaultPresidioEntityMap()` replace the global; `DefaultPresidioScoreGate`; every
+> `SetPatternPack` returns `error` and validates rules alike (the `Regex` rejects an unknown kind);
+> `RuleKind` + `Kind…` constants; `Merge` unexported; README Versioning; concurrency stated and
+> race-tested; returned spans compare equal. Corpus 181 values, 0 missed, 0 FP, 0 traps fired.
 > pkg.go.dev pass: doc comments on every exported field and method, package overview names the
 > entry points; examples for `Chain.Run`, NPI/MBI and failing closed on `*DetectorError`; README badge.
 > NPI: `TypeNPI` — ten digits after an NPI label, validated by the CMS check digit (Luhn with the
@@ -120,14 +125,13 @@ repo's session re-scores with the results file.
 
 ## §7 Release (REL)
 
-- ⬜ **REL-2** tag `v1.0.0`? Owner's decision: a `v1` freezes the exported API until a `/v2` module
-  path. Settle first what would be breaking to change later: `PresidioEntityMap` is a mutable
-  package global (a per-`Presidio` field would not be); `PresidioDefaultScoreGate` vs
-  `DefaultPresidioMaxChars` naming; `Chain.SetPatternPack` returns nothing while the detectors'
-  return `error`, and `Regex.SetPatternPack` silently skips an unknown `Kind` that Presidio
-  rejects; `PatternRule.Kind` has no named constants; whether `Merge` stays exported. Also state
-  in the README what semver covers (API, `Span` JSON, type names, `[TYPE]` placeholders) and what
-  it does not (which strings are detected).
+- ⬜ **REL-2** tag `v1.0.0` — the tag awaits the owner's word. The blockers listed at `v0.5.0` are
+  cleared by the v1 API pass. Left as is for the owner, none blocking: `LOCATION` → `ADDRESS` and
+  `MEDICAL_LICENSE` → `MRN` in the default entity map (names a city or a clinician's licence as
+  an address or a record number; changing them changes output); the `Type…` constants are
+  untyped strings rather than a named type; a `Presidio`'s URL is unexported, so only
+  `NewPresidio` makes a usable one; no sentinel or typed error yet for a malformed rule or text
+  over `MaxChars` (each can be added after `v1` without breaking).
 
 ## §8 Open-decisions index
 

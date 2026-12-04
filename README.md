@@ -122,6 +122,8 @@ p := piidetect.NewPresidio("http://localhost:5002")
 p.Language = "de"            // default "en"; the sidecar needs a model for it
 p.HTTPClient = myClient      // default http.DefaultClient
 p.MaxChars = 200_000         // default 1,000,000 (spaCy's max_length); negative for no limit
+p.EntityMap = piidetect.DefaultPresidioEntityMap() // default; a copy, yours to change
+p.EntityMap["US_PASSPORT"] = "PASSPORT"            // accept an entity type the default drops
 c := &piidetect.Chain{Detectors: []piidetect.Detector{piidetect.NewRegex(), p}}
 ```
 
@@ -161,10 +163,10 @@ Zero values are safe: a `Chain{}` with no detectors runs the built-in floor in t
 reports `ErrNoDetectors`, so `(&Chain{}).Redact(ctx, "ssn 078-05-1120")` gives `ssn [SSN]` and the
 error, never the SSN. A zero `Regex` reads with the built-ins; a zero `Presidio` reports an error.
 
-Presidio entity types are normalized onto this package's vocabulary via `PresidioEntityMap`, and its
-results are gated at `PresidioDefaultScoreGate` (0.4) unless a threshold rule lowers it per type.
-`NewPresidio` copies the map, so edit it before constructing: a later edit reaches only the
-instances built after it.
+Presidio entity types are normalized onto this package's vocabulary through each `Presidio`'s
+`EntityMap` (nil means `DefaultPresidioEntityMap()`, which returns a fresh copy each call, so no
+caller can change what another `Presidio` reads), and its results are gated at
+`DefaultPresidioScoreGate` (0.4) unless a threshold rule sets another gate for a type.
 
 ## Choosing types
 
@@ -188,18 +190,24 @@ lists, per-type score thresholds, and allow lists:
 
 ```go
 chain := piidetect.NewWithPresidio("http://localhost:5002")
-chain.SetPatternPack([]piidetect.PatternRule{
+err := chain.SetPatternPack([]piidetect.PatternRule{
 	{ID: "emp-id", Type: "EMPLOYEE_ID", Regex: `\bEMP\d{6}\b`, Confidence: 0.9},
-	{ID: "not-ours", Type: piidetect.TypeEmail, Kind: "allow_list", AllowList: []string{"support@example.com"}},
+	{ID: "not-ours", Type: piidetect.TypeEmail, Kind: piidetect.KindAllowList, AllowList: []string{"support@example.com"}},
 })
 ```
 
-`Chain.SetPatternPack` hands the pack to each detector that takes one, replacing the pack it held,
-and keeps the allow lists for itself, so one call configures the chain. A detector that rejects the
-pack — the regex engine, on a rule RE2 cannot compile; Presidio, on a rule it cannot send, such as
-an unknown kind, an empty regex or deny list, or a threshold outside (0, 1] — keeps its previous one,
-and `Run` reports the rejection as that detector's `DetectorError` on every call until a good pack
-replaces it. `Regex.SetPatternPack` and `Presidio.SetPatternPack` return that error directly.
+`Kind` is one of `KindRegex` (the default when empty), `KindDenyList`, `KindThreshold` and
+`KindAllowList`; stored as JSON, a pack carries them as `"regex"`, `"deny_list"`, `"threshold"` and
+`"allow_list"`. `Chain.SetPatternPack` hands the pack to each detector that takes one, replacing the
+pack it held, and keeps the allow lists for itself, so one call configures the chain.
+
+Every `SetPatternPack` returns an error and holds a rule to the same terms. A pack with a malformed
+rule — an unknown kind, no type, an empty regex, deny list or allow list, a confidence outside
+[0, 1] or a threshold outside (0, 1] — is rejected whole, and the error names the rule. A detector
+that rejects a well-formed pack (the regex engine, on a rule RE2 cannot compile) keeps its previous
+one; the chain's error carries one `*DetectorError` per detector that did. Either way `Run` reports
+the rejection on every call until a pack is accepted, so a caller who drops the error still fails
+closed.
 
 Presidio compiles a pack's regex rules with its own default flags, case-insensitive among them,
 so the same rule can match more there than in the regex engine (`\bEMP\d{6}\b` also matches
@@ -282,9 +290,9 @@ Stated plainly, because the failure mode of a redaction library is silent under-
   link-local are not people.
 - **Names, addresses, and free-text PHI** are not matched by the regex floor at all. That is what
   the Presidio tier is for.
-- **Presidio entity types not in `PresidioEntityMap` are dropped**, among them `US_PASSPORT`,
-  `US_BANK_NUMBER`, `US_DRIVER_LICENSE`, `UK_NHS` and `CRYPTO`, and so is `DATE_TIME`: an unmapped
-  type would bypass the type guards. Add a type to the map to accept it.
+- **Presidio entity types not in the `EntityMap` are dropped**, among them `US_PASSPORT`,
+  `US_BANK_NUMBER`, `US_DRIVER_LICENSE`, `UK_NHS` and `CRYPTO` by default, and so is `DATE_TIME`: an
+  unmapped type would bypass the type guards. Add a type to a `Presidio`'s `EntityMap` to accept it.
 - **Spans are byte offsets.** Presidio results are converted from codepoints on the way in.
 - **Masking is not reversible.** `Mask` replaces a span with `[TYPE]`; there is no detokenization.
   A `MaskFunc` token is not reversible either, unless you keep your own key or table.
@@ -300,6 +308,22 @@ enforces that. Test coverage is over 90%, including a golden corpus of marked-up
 traps that must *not* be detected. Every corpus value must be found and fully covered by a span of
 its own type and be gone from `Redact` output, and nothing else may be claimed; one miss fails CI.
 `go test -v -run Corpus` prints the per-type table.
+
+## Versioning
+
+Releases follow [semantic versioning](https://semver.org). Within a major version, a release does
+not break:
+
+- the exported Go API: names, signatures, and the documented meaning of zero values and errors;
+- the JSON shape of `Span` (`start`, `end`, `type`, `confidence`, `detector`) and of `PatternRule`;
+- the type names (`SSN`, `CREDIT_CARD`, `NPI`, …) and the `[TYPE]` placeholders `Mask` writes.
+
+It does not promise exactly which strings are detected. Recall and precision improve in minor and
+patch releases: a value missed today may be masked tomorrow, and a false positive may stop being
+masked. Every such change is listed in [CHANGELOG.md](CHANGELOG.md). To pin behavior, require an
+exact version in your `go.mod` (Go builds with that version unless another module requires a newer
+one), keep your own golden test of the strings you depend on, and read the changelog before you
+upgrade.
 
 ## License
 

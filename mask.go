@@ -4,10 +4,10 @@ import (
 	"strings"
 )
 
-// MaskFunc returns the replacement for one span. sp is the merged span, so
-// sp.Type is the type Merge gave it: that of its highest-confidence claim; on
-// a tie, the claim that starts first, then the longer, then the lower Type in
-// byte order. value is text[sp.Start:sp.End], the original characters the
+// MaskFunc returns the replacement for one span. sp is the merged span: the
+// union of the claims that overlap, typed by its highest-confidence claim;
+// on a tie, the claim that starts first, then the longer, then the lower Type
+// in byte order. value is text[sp.Start:sp.End], the original characters the
 // replacement stands for. A MaskFunc that returns a function of value — a
 // hash, a lookup — can leak it; the default [TYPE] cannot.
 type MaskFunc func(sp Span, value string) string
@@ -41,7 +41,7 @@ func mask(text string, spans []Span, f MaskFunc) string {
 	last := 0
 	if f == nil {
 		// The default path, kept free of a call per span.
-		for _, sp := range Merge(valid) {
+		for _, sp := range merge(valid) {
 			b.WriteString(text[last:sp.Start])
 			b.WriteByte('[')
 			b.WriteString(sp.Type)
@@ -49,7 +49,7 @@ func mask(text string, spans []Span, f MaskFunc) string {
 			last = sp.End
 		}
 	} else {
-		for _, sp := range Merge(valid) {
+		for _, sp := range merge(valid) {
 			b.WriteString(text[last:sp.Start])
 			b.WriteString(f(sp, text[sp.Start:sp.End]))
 			last = sp.End

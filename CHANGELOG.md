@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased
+
+The API settled for v1. Detection is unchanged: the corpus reads exactly as in v0.5.0.
+
+### Changed (breaking)
+
+- **Presidio:** the package-level `PresidioEntityMap` is gone. Each `Presidio` has an `EntityMap`
+  field (nil means the default), and `DefaultPresidioEntityMap()` returns a fresh copy of the
+  default. Migrate: instead of editing the global, set
+  `p.EntityMap = piidetect.DefaultPresidioEntityMap()` on each `Presidio` and edit that copy.
+- **Presidio:** `PresidioDefaultScoreGate` is renamed `DefaultPresidioScoreGate`, matching
+  `DefaultTimeout` and `DefaultPresidioMaxChars`. Migrate: rename.
+- **Chain:** `SetPatternPack` returns `error`, like `Regex.SetPatternPack` and
+  `Presidio.SetPatternPack`: one `*DetectorError` per detector that rejected the pack, joined. `Run`
+  still reports a rejection until a pack is accepted. Migrate: check the error (or assign it to `_`).
+- **Chain:** a pack reaches only detectors with `SetPatternPack([]PatternRule) error`; one whose
+  method returns nothing no longer receives it. Migrate: return an `error` from your detector's
+  `SetPatternPack`.
+- **Pattern packs:** every `SetPatternPack` holds a rule to the same terms and rejects a pack
+  holding a rule with an unknown `Kind`, no `Type`, an empty regex, deny list or allow list, a
+  `Confidence` outside [0, 1] or a `Threshold` outside (0, 1]. The `Regex` used to skip an unknown
+  kind and accept the rest, and the `Chain` skipped an empty allow list. The `Chain` rejects such a
+  pack whole, where it used to apply the parts its detectors accepted. Migrate: fix the rule the
+  error names.
+- **Pattern packs:** `PatternRule.Kind` is a `RuleKind`, with constants `KindRegex` (also the
+  empty kind), `KindDenyList`, `KindThreshold` and `KindAllowList`. Stored JSON packs read and write
+  the same strings. Migrate: string literals still compile; convert a `string` variable with
+  `piidetect.RuleKind(s)`.
+- **Merge** is unexported. `Chain.Run`, `Regex.Detect`, `Mask` and `MaskWith` already merge.
+  Migrate: drop the call, or keep your own copy.
+
+### Fixed
+
+- **Spans:** a span found in the normalized text (behind an escape or a look-alike) came back from
+  `Run` and `Regex.Detect` carrying internal state, so it was not `==` to the same `Span` written
+  out. It now is.
+- **DetectorError:** `Error` on one with no `Err` panicked; it now reads `"<detector>: failed"`.
+- **Presidio:** a pack's rules were kept by reference, so a caller reusing the slices changed what
+  later requests sent. They are copied.
+- **Chain:** one `Run` now reads with one allow list even if `SetPatternPack` swaps it mid-`Run`.
+
+### Documentation
+
+- The concurrency each type supports is stated on `Chain`, `Regex` and `Presidio`, and tested
+  under `-race`. The README has a Versioning section: what a release promises and what it does not.
+  New example: a pattern pack loaded from JSON.
+
 ## v0.5.0 — 2026-12-03
 
 ### Added

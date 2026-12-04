@@ -18,52 +18,11 @@ import (
 // phone numbers, MRNs, NPIs and unformatted MBIs with no label in front,
 // non-zero-padded or ISO dates with no birth label in front, and all
 // free-text PHI (names, addresses — the Presidio tier's job).
+//
+// Detect and SetPatternPack are safe to call from several goroutines at once,
+// each other included: a Detect reads with the pack in force when it began.
 type Regex struct {
 	compiled atomic.Pointer[[]recognizer]
-}
-
-// PatternRule is one rule of a pattern pack, the runtime addition to the
-// built-in recognizers that Chain.SetPatternPack installs. Kind selects how
-// the rule is applied: "" or "regex" is a recognizer, compiled by the Regex
-// and sent to Presidio; "deny_list" and "threshold" are Presidio
-// configuration the Regex skips; "allow_list" is the Chain's own. The JSON
-// tags let a pack be stored as a JSON array.
-type PatternRule struct {
-	// ID names the rule in the errors that reject it and in the recognizer
-	// Presidio is sent.
-	ID string `json:"id"`
-	// Type is the Span.Type the rule's hits get; for an allow-list or
-	// threshold rule, the type it applies to.
-	Type string `json:"type"`
-	// Kind is "" (or "regex"), "deny_list", "threshold" or "allow_list".
-	Kind string `json:"kind,omitempty"`
-	// Regex is a regex rule's pattern: RE2 in the Regex, Python's dialect in
-	// Presidio, so write it to mean the same under both.
-	Regex string `json:"regex,omitempty"`
-	// DenyList is a deny-list rule's terms, matched by Presidio.
-	DenyList []string `json:"deny_list,omitempty"`
-	// AllowList is an allow-list rule's terms: the Chain suppresses a span of
-	// Type whose text is one of them, matched case-insensitively.
-	AllowList []string `json:"allow_list,omitempty"`
-	// Threshold is a threshold rule's score gate for Type in Presidio
-	// results, in (0, 1].
-	Threshold float64 `json:"threshold,omitempty"`
-	// Context lists words that, near a regex rule's hit, raise its score in
-	// Presidio.
-	Context []string `json:"context,omitempty"`
-	// Confidence is a regex rule's score, in [0, 1]; zero means 0.75.
-	Confidence float64 `json:"confidence,omitempty"`
-}
-
-func (r PatternRule) isRegex() bool { return r.Kind == "" || r.Kind == "regex" }
-
-// confidence is the rule's score, 0.75 when unset. Both engines use it: sent to
-// Presidio as 0, an unscored rule's hits would all fall under the score gate.
-func (r PatternRule) confidence() float64 {
-	if r.Confidence == 0 {
-		return 0.75
-	}
-	return r.Confidence
 }
 
 type recognizer struct {
@@ -320,11 +279,15 @@ func (r *Regex) without(off map[string]bool) *Regex {
 }
 
 // SetPatternPack recompiles builtin + pack rules and atomically swaps the
-// recognizer set — the hot-reload path, no restart. Non-regex kinds (deny
-// lists, thresholds, allow lists) are configuration for Presidio or the
-// Chain and are skipped here. A regex RE2 cannot compile rejects the whole
-// pack, and the previous one stays in force.
+// recognizer set — the hot-reload path, no restart. Rules of the other kinds
+// (deny lists, thresholds, allow lists) are configuration for Presidio or the
+// Chain and are skipped here. A rule that is not well formed (see
+// PatternRule) or a regex RE2 cannot compile rejects the whole pack, and the
+// previous one stays in force.
 func (r *Regex) SetPatternPack(rules []PatternRule) error {
+	if err := checkRules(rules); err != nil {
+		return err
+	}
 	next := slices.Clone(builtins)
 	for _, rule := range rules {
 		if !rule.isRegex() {
@@ -351,7 +314,10 @@ func (r *Regex) SetPatternPack(rules []PatternRule) error {
 // makes of a partial result.
 func (r *Regex) Detect(ctx context.Context, text string) ([]Span, error) {
 	spans, err := r.detectRaw(ctx, text)
-	return Merge(spans), err
+	for i := range spans {
+		spans[i].checked = false
+	}
+	return merge(spans), err
 }
 
 // detectRaw reads the text as given and, when it carries JSON escapes,

@@ -48,7 +48,8 @@ type Span struct {
 	Detector string `json:"detector"`
 
 	// checked marks a span its engine has already judged against the text
-	// it was found in; see Regex.detectRaw.
+	// it was found in; see Regex.detectRaw. Run and Regex.Detect clear it, so
+	// it never leaves the package.
 	checked bool
 }
 
@@ -73,11 +74,17 @@ type Detector interface {
 //
 // A Chain with no Detectors runs the built-in regex floor in their place and
 // reports ErrNoDetectors, so a zero Chain never returns text unredacted.
+//
+// Set the exported fields before the first Run and do not change them after.
+// Run, Redact, RedactWith and SetPatternPack are then safe to call from
+// several goroutines at once, each other included, provided each detector's
+// Detect and SetPatternPack are too; the built-in ones are.
 type Chain struct {
+	// Detectors run in order on each Run.
 	Detectors []Detector
 	// Timeout bounds each detector on a Run, other than the built-in regex
-	// floor, which runs to the end unless ctx itself is done; zero means
-	// DefaultTimeout.
+	// floor, which runs to the end unless ctx itself is done; zero or less
+	// means DefaultTimeout.
 	Timeout time.Duration
 	// Disable lists types the chain never reports, from any detector: the
 	// regex floor skips their recognizers, and a span another detector or a
@@ -87,10 +94,30 @@ type Chain struct {
 	// allow holds map[type]set(lowercased term) from the pattern pack's
 	// allow_list rules. Swapped atomically so a hot-reload never tears.
 	allow atomic.Value
-	// packErrs holds the []error (each a *DetectorError) detectors returned
-	// for the last SetPatternPack; Run reports them until a pack they accept
-	// replaces it.
-	packErrs atomic.Value
+	// pack holds the rejections Run reports: see packState.
+	pack atomic.Pointer[packState]
+}
+
+// packState is what the last SetPatternPack calls left for Run to report.
+type packState struct {
+	// detectors holds the *DetectorError of each detector that rejected the
+	// last pack forwarded to it, until a forwarded pack it accepts.
+	detectors []error
+	// rejected is the chain's own rejection of the last pack, nil when that
+	// pack was well formed.
+	rejected error
+}
+
+// errs returns every rejection Run reports, nil for a nil state.
+func (ps *packState) errs() []error {
+	if ps == nil {
+		return nil
+	}
+	errs := slices.Clone(ps.detectors)
+	if ps.rejected != nil {
+		errs = append(errs, ps.rejected)
+	}
+	return errs
 }
 
 // typeGuards are engine-independent validators applied to every span by
@@ -120,27 +147,43 @@ type rawDetector interface {
 
 // SetPatternPack configures the whole chain from one pattern pack. It hands
 // the pack to each detector that takes one (Regex, Presidio, or any Detector
-// with either SetPatternPack method), replacing the pack that detector held,
-// and installs the chain-level half itself: the allow-list entries. A pack of
-// allow-list rules only is not forwarded, so a detector configured on its own
-// keeps its rules when the chain's allow list changes.
+// with a SetPatternPack([]PatternRule) error method), replacing the pack that
+// detector held, and installs the chain-level half itself: the allow-list
+// entries. A pack of allow-list rules only is not forwarded, so a detector
+// configured on its own keeps its rules when the chain's allow list changes.
 //
-// A detector that rejects the pack (the Regex, on a rule RE2 cannot compile;
-// the Presidio, on a rule it cannot send) keeps its previous one, and Run
-// reports the rejection as that detector's *DetectorError on every call until a pack it accepts is installed — so a bad rule
-// fails the caller closed rather than going quietly unapplied.
+// A pack holding a rule that is not well formed (see PatternRule) is rejected
+// whole: nothing changes, and the error names each such rule. A detector that
+// rejects a well-formed pack (the Regex, on a rule RE2 cannot compile) keeps
+// its previous one while the others take the new one, and the error joins one
+// *DetectorError per rejecting detector; find them with errors.As. Either
+// way Run reports the rejection on every call until a pack is accepted, so a
+// caller that drops this error still fails closed rather than running with a
+// rule quietly unapplied.
 //
 // The allow list lives here rather than in one engine because suppression
 // must overrule whichever engine made the claim, as the built-in type
 // validators do — a term the owner has ruled a false positive must not come
 // back because a different detector found it.
-func (c *Chain) SetPatternPack(rules []PatternRule) {
-	if slices.ContainsFunc(rules, func(r PatternRule) bool { return r.Kind != "allow_list" }) {
-		c.forwardPack(rules)
+func (c *Chain) SetPatternPack(rules []PatternRule) error {
+	prev := c.pack.Load()
+	if err := checkRules(rules); err != nil {
+		next := &packState{rejected: err}
+		if prev != nil {
+			next.detectors = prev.detectors
+		}
+		c.pack.Store(next)
+		return err
+	}
+	next := &packState{}
+	if slices.ContainsFunc(rules, func(r PatternRule) bool { return r.Kind != KindAllowList }) {
+		next.detectors = c.forwardPack(rules)
+	} else if prev != nil {
+		next.detectors = prev.detectors
 	}
 	allow := map[string]map[string]struct{}{}
 	for _, r := range rules {
-		if r.Kind != "allow_list" || len(r.AllowList) == 0 {
+		if r.Kind != KindAllowList {
 			continue
 		}
 		set, ok := allow[r.Type]
@@ -153,35 +196,32 @@ func (c *Chain) SetPatternPack(rules []PatternRule) {
 		}
 	}
 	c.allow.Store(allow)
+	c.pack.Store(next)
+	return errors.Join(next.detectors...)
 }
 
-// forwardPack hands rules to each detector that takes a pack, recording the
-// rejections Run reports.
-func (c *Chain) forwardPack(rules []PatternRule) {
+// forwardPack hands rules to each detector that takes a pack and returns a
+// *DetectorError for each that rejects it.
+func (c *Chain) forwardPack(rules []PatternRule) []error {
 	var errs []error
 	for _, d := range c.Detectors {
-		switch pd := d.(type) {
-		case interface{ SetPatternPack([]PatternRule) error }:
-			if err := pd.SetPatternPack(rules); err != nil {
-				errs = append(errs, &DetectorError{Detector: d.Name(), Err: fmt.Errorf("pattern pack not applied: %w", err)})
-			}
-		case interface{ SetPatternPack([]PatternRule) }:
-			pd.SetPatternPack(rules)
+		pd, ok := d.(interface{ SetPatternPack([]PatternRule) error })
+		if !ok {
+			continue
+		}
+		if err := pd.SetPatternPack(rules); err != nil {
+			errs = append(errs, &DetectorError{Detector: d.Name(), Err: fmt.Errorf("pattern pack not applied: %w", err)})
 		}
 	}
-	c.packErrs.Store(errs)
+	return errs
 }
 
 // allowed reports whether this exact span text has been ruled a false positive
 // for this type. Matching is on the span's own text, case-insensitively: an
 // allow-list entry suppresses the term, never a region of the document, so it
 // cannot be used to smuggle real PII past the filter by neighbouring it.
-func (c *Chain) allowed(typ, span string) bool {
-	v := c.allow.Load()
-	if v == nil {
-		return false
-	}
-	set, ok := v.(map[string]map[string]struct{})[typ]
+func allowed(allow map[string]map[string]struct{}, typ, span string) bool {
+	set, ok := allow[typ]
 	if !ok {
 		return false
 	}
@@ -216,11 +256,11 @@ func (c *Chain) Run(ctx context.Context, text string) ([]Span, error) {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	var all, allowed []Span
+	// One allow list for the whole Run, even if SetPatternPack swaps it.
+	allow, _ := c.allow.Load().(map[string]map[string]struct{})
+	var all, suppressed []Span
 	var errs []error
-	if pe, _ := c.packErrs.Load().([]error); len(pe) > 0 {
-		errs = append(errs, pe...)
-	}
+	errs = append(errs, c.pack.Load().errs()...)
 	detectors := c.Detectors
 	if len(detectors) == 0 {
 		detectors = []Detector{NewRegex()}
@@ -258,8 +298,9 @@ func (c *Chain) Run(ctx context.Context, text string) ([]Span, error) {
 			if guard, ok := typeGuards[sp.Type]; ok && !sp.checked && !guard(text, sp.Start, sp.End) {
 				continue
 			}
-			if c.allowed(sp.Type, text[sp.Start:sp.End]) {
-				allowed = append(allowed, sp)
+			sp.checked = false // judged; a returned Span equals one a caller writes
+			if allowed(allow, sp.Type, text[sp.Start:sp.End]) {
+				suppressed = append(suppressed, sp)
 				continue
 			}
 			all = append(all, sp)
@@ -268,16 +309,16 @@ func (c *Chain) Run(ctx context.Context, text string) ([]Span, error) {
 			errs = append(errs, &DetectorError{Detector: d.Name(), Err: fmt.Errorf("dropped %d span(s): %w", bad, ErrSpanOutOfRange)})
 		}
 	}
-	if len(allowed) > 0 {
+	if len(suppressed) > 0 {
 		kept := all[:0]
 		for _, sp := range all {
-			if !insideAny(sp, allowed) {
+			if !insideAny(sp, suppressed) {
 				kept = append(kept, sp)
 			}
 		}
 		all = kept
 	}
-	return Merge(all), errors.Join(errs...)
+	return merge(all), errors.Join(errs...)
 }
 
 // typeSet returns types as a set, nil when there are none.
@@ -307,12 +348,12 @@ func (sp Span) within(text string) bool {
 	return 0 <= sp.Start && sp.Start < sp.End && sp.End <= len(text)
 }
 
-// Merge sorts spans and collapses overlaps: the union wins the extent, the
+// merge sorts spans and collapses overlaps: the union wins the extent, the
 // higher confidence wins type and provenance. On equal confidence the claim
 // that starts first wins, then the longer, then the lower Type in byte order,
 // so the result does not depend on the order of spans. It sorts and
 // overwrites spans in place and returns a prefix of it.
-func Merge(spans []Span) []Span {
+func merge(spans []Span) []Span {
 	if len(spans) < 2 {
 		return spans
 	}
