@@ -90,14 +90,16 @@ func ExampleChain_RedactWith() {
 }
 
 // RedactStream masks a reader of any length into a writer, holding a window
-// of it at a time; a value across a window edge is masked once, whole.
+// of it at a time and cutting windows only where nothing it reads can cross,
+// here at line breaks.
 func ExampleChain_RedactStream() {
 	src := strings.NewReader("2026-12-04 login ok user=jane.doe@example.org\n" +
 		"2026-12-04 payment ssn=078-05-1120 card=4111-1111-1111-1111\n")
 	var dst strings.Builder // a file, a pipe, a network connection
 	if err := piidetect.New().RedactStream(context.Background(), &dst, src); err != nil {
 		// Fail closed: discard what dst received. errors.Is(err,
-		// piidetect.ErrValueAcrossWindow) means a value outgrew StreamReach.
+		// piidetect.ErrNoSafeBoundary) means a window had to be cut where a
+		// value may cross.
 		fmt.Println("dropped")
 		return
 	}

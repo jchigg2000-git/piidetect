@@ -253,14 +253,29 @@ span's offsets counted from the start of the stream.
 err := piidetect.New().RedactStream(ctx, dst, src)
 ```
 
-It reads in windows that overlap by `StreamReach` (4 KiB) on each side and writes each window only
-up to a point no span crosses, so a value split across two reads or two windows is masked once,
-whole, and the output is `Redact`'s on the whole input. That holds for any value that, with the
-label and context its recognizers read around it, fits in 4 KiB — every built-in type does. A longer
-one (a pattern rule with no bound) found only after its start was written is masked from the window
-edge on and reported as `ErrValueAcrossWindow`. Errors mean what they mean for `Redact`: on any
-error, discard what `dst` received. A read or write error, or a done `ctx`, stops the stream; a
-detector's error does not, and is reported once however many windows it hit.
+It reads the stream a window at a time and writes each window only up to a safe boundary: a byte no
+recognizer's match can hold and no escape can contain, with enough text after it in the window for
+every check that reads past a value. Nothing the regex floor reads crosses one except a bounded
+look back, which the next window rereads, so the output is exactly `Redact`'s on the whole input.
+With the built-in types, a safe boundary is:
+
+- a line break, unless it follows a label separator (`- : = # >`) or a space or tab, where an MRN
+  may continue onto the next line, or comes within 32 bytes after a `\`, `&`, `%` or `+`, where an
+  escape may decode into one;
+- any of ``! $ * < ? [ ] ^ ` { | } ~`` and the ASCII control characters other than tab and CR.
+
+The guarantee holds when one occurs at least every 64 KiB, as it does in logs, JSON and prose
+written in lines. Where none does (64 KiB on one line with none of those bytes, a run of thousands
+of backslashes or of digit groups), how matches and escapes pair up depends on text the window no
+longer holds, so the window is cut short of any span found, every span found is still masked, and
+the error includes `ErrNoSafeBoundary`: a value there may have been missed. A pattern rule that can
+hold one of those bytes removes it from the set, and one that can match the empty string or any
+ASCII byte leaves none. A detector other than the regex floor, such as Presidio, reads each window as
+a text of its own and may find there what it would not in the whole input, or the reverse.
+
+Errors mean what they mean for `Redact`: on any error, discard what `dst` received. A read or write
+error, or a done `ctx`, stops the stream; a detector's error does not, and is reported once however
+many windows it hit.
 
 ## What it does not do
 
