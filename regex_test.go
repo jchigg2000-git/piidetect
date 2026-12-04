@@ -289,6 +289,10 @@ func TestMarkdownEmphasizedLabels(t *testing.T) {
 		{"**MBI:** 1EG4TE5MK73", "**MBI:** [MBI]"},
 		{"**NPI:** 1234567893", "**NPI:** [NPI]"},
 		{"**SS#** 078051120", "**SS#** [SSN]"},
+		// The value on the next line, as after a plain "SSN:".
+		{"**SSN:**\n078051120", "**SSN:**\n[SSN]"},
+		{"**DOB:**  \r\n1985-03-14", "**DOB:**  \r\n[DOB]"},
+		{"**SSN**\n078051120", "**SSN**\n078051120"},
 		// Emphasis is no label of its own.
 		{"**Order:** 078051120", "**Order:** 078051120"},
 		{"**Build:** 1985-03-14", "**Build:** 1985-03-14"},
@@ -313,6 +317,8 @@ func TestVersionLabelIsNotIP(t *testing.T) {
 		{"os_version = 4.18.2.1", "os_version = 4.18.2.1"},
 		// Still addresses.
 		{"conversion 10.1.2.3", "conversion [IP]"},
+		{"réversion 10.1.2.3", "réversion [IP]"},
+		{"PRÉVERSION: 10.1.2.3", "PRÉVERSION: [IP]"},
 		{"version 2 from 10.1.2.3", "version 2 from [IP]"},
 		{"Version= ok, host=10.1.2.3", "Version= ok, host=[IP]"},
 		{"server 10.1.2.3 down", "server [IP] down"},

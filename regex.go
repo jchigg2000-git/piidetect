@@ -887,7 +887,8 @@ func labelledBy(text string, start int, cues []cue) bool {
 	// A line break is crossed only after an explicit separator, as for MRN,
 	// so a table header ending in a label never claims the next row's value.
 	if nl := strings.TrimRight(before, "\r\n"); len(nl) < len(before) {
-		nl = strings.TrimRight(nl, hSpace)
+		// Markdown emphasis may close after the separator ("**SSN:**").
+		nl = strings.TrimRight(nl, hSpace+"*")
 		if nl == "" || !strings.ContainsRune("-:=#>", rune(nl[len(nl)-1])) {
 			return false
 		}
@@ -1040,7 +1041,7 @@ func validIP(text string, start, end int) bool {
 
 // versionLabelled reports whether the value at start sits right after a
 // version label: a word ending in "version" ("Version", "AssemblyVersion",
-// "os_version", but not "conversion"), then at most four bytes of space,
+// "os_version", but not "conversion" or "réversion"), then at most four bytes of space,
 // quotes, "=", ":", "(" or ">". .NET names every assembly in a stack trace
 // "Version=7.0.0.0", which has the shape of an IPv4 address. It reads at most
 // 11 bytes before the value.
@@ -1054,7 +1055,12 @@ func versionLabelled(text string, start int) bool {
 		return false
 	}
 	v := i - len(label)
-	return v == 0 || !isAlpha(text[v-1]) || (isLower(text[v-1]) && text[v] == 'V')
+	if v == 0 {
+		return true
+	}
+	// Any byte of a non-ASCII character before it may be a letter.
+	p := text[v-1]
+	return (p < 0x80 && !isAlpha(p)) || (isLower(p) && text[v] == 'V')
 }
 
 // productVersion reports whether the value at start is the version of a
