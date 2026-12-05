@@ -146,6 +146,62 @@ func TestCardLayouts(t *testing.T) {
 	}
 }
 
+// Fifteen Luhn-valid digits are a card only from a network that issues
+// fifteen, or after a card label: an IMEI passes Luhn by design. Sixteen
+// digits from 35 (JCB) are untouched.
+func TestFifteenDigitCards(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct{ in, want string }{
+		// IMEIs: reporting bodies 35, 44, 45, 49, 51–54, and 81 and 9792.
+		{"IMEI 352099001761481 ok", "IMEI 352099001761481 ok"},
+		{"imei=356938035643809", "imei=356938035643809"},
+		{"device 490154203237518", "device 490154203237518"},
+		{"device 441234567890126", "device 441234567890126"},
+		{"device 456789012345671", "device 456789012345671"},
+		{"device 512345678901232", "device 512345678901232"},
+		{"device 523456789012343", "device 523456789012343"},
+		{"device 539876543210986", "device 539876543210986"},
+		{"device 541234567890125", "device 541234567890125"},
+		{"device 811234567890128", "device 811234567890128"},
+		{"device 979212345678906", "device 979212345678906"},
+		// Every kept fifteen-digit prefix.
+		{"x 135410014004955 ok", "x [CREDIT_CARD] ok"},
+		{"x 301234567890125 ok", "x [CREDIT_CARD] ok"},
+		{"x 340000000000009 ok", "x [CREDIT_CARD] ok"},
+		{"x 364185296307415 ok", "x [CREDIT_CARD] ok"},
+		{"x 378282246310005 ok", "x [CREDIT_CARD] ok"},
+		{"x 3782 822463 10005 ok", "x [CREDIT_CARD] ok"},
+		{"x 381234567890128 ok", "x [CREDIT_CARD] ok"},
+		{"x 391234567890126 ok", "x [CREDIT_CARD] ok"},
+		{"x 501234567890123 ok", "x [CREDIT_CARD] ok"},
+		{"x 561234567890120 ok", "x [CREDIT_CARD] ok"},
+		{"x 581234567890126 ok", "x [CREDIT_CARD] ok"},
+		{"x 601234567890122 ok", "x [CREDIT_CARD] ok"},
+		{"x 621234567890128 ok", "x [CREDIT_CARD] ok"},
+		{"x 651234567890121 ok", "x [CREDIT_CARD] ok"},
+		// A card label claims any prefix.
+		{"card 352099001761481 ok", "card [CREDIT_CARD] ok"},
+		{"Card number: 490154203237518", "Card number: [CREDIT_CARD]"},
+		{"cc=541234567890125", "cc=[CREDIT_CARD]"},
+		{`{"cardNumber":"356938035643809"}`, `{"cardNumber":"[CREDIT_CARD]"}`},
+		{"amex 523456789012343 ok", "amex [CREDIT_CARD] ok"},
+		// Other lengths are unchanged.
+		{"x 3530111333300000 ok", "x [CREDIT_CARD] ok"},
+		{"x 4111111111111111 ok", "x [CREDIT_CARD] ok"},
+		{"x 5555555555554444 ok", "x [CREDIT_CARD] ok"},
+		{"x 30569309025904 ok", "x [CREDIT_CARD] ok"},
+	} {
+		got, err := New().Redact(ctx, c.in)
+		if err != nil || got != c.want {
+			t.Errorf("Redact(%q) = %q, %v, want %q", c.in, got, err, c.want)
+		}
+		var b strings.Builder
+		if err := New().RedactStream(ctx, &b, strings.NewReader(c.in)); err != nil || b.String() != c.want {
+			t.Errorf("RedactStream(%q) = %q, %v, want %q", c.in, b.String(), err, c.want)
+		}
+	}
+}
+
 // A Medicare MBI is claimed dashed anywhere (uppercase, as CMS issues it) and
 // unformatted or lowercase only after an MBI or Medicare label; a value that
 // breaks a position rule, or is glued to a hyphenated identifier, is not one.

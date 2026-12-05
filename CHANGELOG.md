@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- **IMEIs read as cards:** a 15-digit IMEI passes the Luhn check by design, so `352099001761481`
+  was masked as `CREDIT_CARD`. Fifteen digits are now a card only from a network that issues or
+  issued fifteen (UATP `1`, American Express `34`/`37`, Diners Club `30`/`36`/`38`/`39`, Maestro
+  `50`/`56`–`59`/`6`), or after a card label (`card`, `cc`, `amex`, `Card number:`, `cardNumber`,
+  …), whatever the prefix. Fifteen digits from `35`, `4`, `51`–`55`, `81`/`82` or `9792` without a
+  label are no longer a card. Other lengths are unchanged (sixteen digits from `35` are still JCB).
+  `Redact` and `RedactStream` agree. New corpus trap `trap_cc_imei_fifteen`.
 - **Versions read as IP addresses, again:** after v1.1.1, `Version=7.0.0.0` was still masked as `IP`
   when a non-breaking space, a curly quote (`“Version=7.0.0.0”`, `‘version’`), an em dash or any
   other non-ASCII character that is no letter came right before the label. A version label is now

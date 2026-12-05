@@ -967,6 +967,9 @@ func luhnValid(text string, start, end int) bool {
 	if !issuable(digits) {
 		return false
 	}
+	if len(digits) == 15 && !issuedAtFifteen(digits) && !labelledBy(text, start, cardCues) {
+		return false
+	}
 	sum, double := 0, false
 	for i := len(digits) - 1; i >= 0; i-- {
 		d := digits[i]
@@ -1011,6 +1014,42 @@ func issuable(d []int) bool {
 		return d[1] == 7 && d[2] == 9 && d[3] == 2
 	}
 	return true
+}
+
+// issuedAtFifteen reports whether fifteen digits start with the prefix of a
+// network that issues, or issued, fifteen-digit cards. An IMEI is fifteen
+// digits that pass Luhn by design, its first two the reporting body (35, 44,
+// 45, 49, 51–54 among the common ones), so fifteen digits from elsewhere are
+// a card only after a card label (cardCues). Per the IIN table of the
+// Wikipedia article "Payment card number" (read 2026-12-05): UATP (1, 15
+// digits), American Express (34, 37; 15), Diners Club International (30, 36,
+// 38, 39; 14–19) and Maestro (5018, 5020, 5038, 5893, 6304, 6759, 6761–6763;
+// 12–19) issue fifteen; Visa (4; 13, 16, 19), Mastercard (51–55, 2221–2720;
+// 16), JCB (3528–3589; 16–19), RuPay (353, 356, 81, 82; 16), UnionPay (62;
+// 16–19) and Troy (9792; 16) do not. Doubt resolves toward a card: all of 30,
+// all of 50 and 56–59 (Maestro's older 50, 56–69 range) and every 6 stay.
+// enRoute (2014, 2149) and JCB's old 2131 fifteen-digit ranges are not on the
+// table and were never claimed: issuable wants sixteen digits from a 2.
+func issuedAtFifteen(d []int) bool {
+	switch d[0] {
+	case 1, 6:
+		return true
+	case 3:
+		return d[1] == 0 || d[1] == 4 || d[1] >= 6
+	case 5:
+		return d[1] == 0 || d[1] >= 6
+	}
+	return false
+}
+
+// cardCues are the labels that make any fifteen Luhn-valid digits a card.
+var cardCues = []cue{
+	{"card", cueWordOrHump}, {"cards", cueWordOrHump}, {"cc", cueWordOrHump}, {"amex", cueWordOrHump},
+	{"card no", cueWordOrHump}, {"card number", cueWordOrHump}, {"cardnumber", cueAnywhere},
+	{"card_number", cueAnywhere}, {"card_no", cueAnywhere}, {"cc number", cueWordOrHump},
+	{"cc no", cueWordOrHump}, {"ccnum", cueWordOrHump}, {"cc_number", cueAnywhere},
+	{"american express", cueWord}, {"diners", cueWordOrHump}, {"diners club", cueWordOrHump},
+	{"pan", cueWord},
 }
 
 // validIP confirms a dotted quad — octet range and no leading zeros, both of

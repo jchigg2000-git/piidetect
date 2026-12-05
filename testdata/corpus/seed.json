@@ -114,5 +114,6 @@
   {"name": "trap_mbi_shaped_ids", "engines": ["regex"], "shape": "log", "targets": ["MBI"], "marked": "req «TRAP|1EG4TE5MK73» done in 12ms; replaced part «TRAP|1SB4-TE5-MK73» and «TRAP|1EG4-TE5-M173»; cache key «TRAP|1ac4-de5-fa73» evicted."},
   {"name": "npi_labelled_prose", "engines": ["regex"], "shape": "clinical", "marked": "Referral received from the cardiology group, NPI: «NPI|1234567893»; rendering provider's National Provider Identifier is «NPI|1987654328»."},
   {"name": "npi_json_keys", "engines": ["regex"], "shape": "json", "marked": "{\"claim\":{\"billingNpi\":\"«NPI|2222222228»\",\"renderingProviderNPI\":\"«NPI|1231231238»\"},\"referring_npi\":\"«NPI|1000000004»\"}"},
-  {"name": "trap_npi_shaped_ids", "engines": ["regex"], "shape": "log", "targets": ["NPI"], "marked": "NPI: «TRAP|1234567894» failed the check digit; NPI «TRAP|3000000000» has no issuable prefix; job «TRAP|1234567893» queued at epoch «TRAP|1987654328»."}
+  {"name": "trap_npi_shaped_ids", "engines": ["regex"], "shape": "log", "targets": ["NPI"], "marked": "NPI: «TRAP|1234567894» failed the check digit; NPI «TRAP|3000000000» has no issuable prefix; job «TRAP|1234567893» queued at epoch «TRAP|1987654328»."},
+  {"name": "trap_cc_imei_fifteen", "engines": ["regex"], "shape": "log", "targets": ["CREDIT_CARD"], "marked": "handset imei=«TRAP|352099001761481» tac ok; device «TRAP|490154203237518» re-registered; Amex «CREDIT_CARD|371449635398431» and card «CREDIT_CARD|356938035643809» on file."}
 ]
