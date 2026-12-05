@@ -1049,7 +1049,12 @@ var cardCues = []cue{
 	{"card_number", cueAnywhere}, {"card_no", cueAnywhere}, {"cc number", cueWordOrHump},
 	{"cc no", cueWordOrHump}, {"ccnum", cueWordOrHump}, {"cc_number", cueAnywhere},
 	{"american express", cueWord}, {"diners", cueWordOrHump}, {"diners club", cueWordOrHump},
-	{"pan", cueWord},
+	{"pan", cueWord}, {"cardno", cueAnywhere}, {"cardnum", cueAnywhere}, {"card_num", cueAnywhere},
+	{"card-number", cueAnywhere}, {"card-no", cueAnywhere}, {"ccnumber", cueWordOrHump}, {"cc_num", cueAnywhere},
+	{"ccn", cueWordOrHump}, {"creditcard", cueAnywhere}, {"debitcard", cueAnywhere},
+	{"pan_number", cueAnywhere}, {"primaryaccountnumber", cueAnywhere},
+	{"visa", cueWordOrHump}, {"mastercard", cueWordOrHump}, {"master card", cueWordOrHump},
+	{"maestro", cueWordOrHump}, {"jcb", cueWordOrHump}, {"unionpay", cueWordOrHump}, {"rupay", cueWordOrHump},
 }
 
 // validIP confirms a dotted quad — octet range and no leading zeros, both of
