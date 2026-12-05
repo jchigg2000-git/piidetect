@@ -315,16 +315,41 @@ func TestVersionLabelIsNotIP(t *testing.T) {
 		{`{"version":"1.2.3.4"}`, `{"version":"1.2.3.4"}`},
 		{"OS version: 10.0.0.1", "OS version: 10.0.0.1"},
 		{"os_version = 4.18.2.1", "os_version = 4.18.2.1"},
+		// After a non-ASCII character that is no letter or digit.
+		{"Culture, Version=7.0.0.0, Culture=neutral", "Culture, Version=7.0.0.0, Culture=neutral"},
+		{"“Version=7.0.0.0”", "“Version=7.0.0.0”"},
+		{"”Version=7.0.0.0", "”Version=7.0.0.0"},
+		{"‘Version=7.0.0.0’", "‘Version=7.0.0.0’"},
+		{"’version: 1.2.3.4", "’version: 1.2.3.4"},
+		{"—version 1.2.3.4", "—version 1.2.3.4"},
+		{"　Version=7.0.0.0", "　Version=7.0.0.0"},
 		// Still addresses.
 		{"conversion 10.1.2.3", "conversion [IP]"},
 		{"réversion 10.1.2.3", "réversion [IP]"},
 		{"PRÉVERSION: 10.1.2.3", "PRÉVERSION: [IP]"},
+		// A word ending in "version" in any script: a letter, combining mark
+		// or digit before it, or bytes that are no character.
+		{"ﬁversion 10.1.2.3", "ﬁversion [IP]"},
+		{"réversion 10.1.2.3", "réversion [IP]"},
+		{"Ωversion 10.1.2.3", "Ωversion [IP]"},
+		{"дversion 10.1.2.3", "дversion [IP]"},
+		{"字version 10.1.2.3", "字version [IP]"},
+		{"٣version 10.1.2.3", "٣version [IP]"},
+		{"2version 10.1.2.3", "2version [IP]"},
+		{"\xa0version 10.1.2.3", "\xa0version [IP]"},
 		{"version 2 from 10.1.2.3", "version 2 from [IP]"},
 		{"Version= ok, host=10.1.2.3", "Version= ok, host=[IP]"},
 		{"server 10.1.2.3 down", "server [IP] down"},
+		// Camel case after a lowercase letter or digit in any script.
+		{"Win32Version=10.0.0.1", "Win32Version=10.0.0.1"},
+		{"préVersion: 1.2.3.4", "préVersion: 1.2.3.4"},
 	} {
 		if got, _ := New().Redact(context.Background(), c.in); got != c.want {
 			t.Errorf("Redact(%q) = %q, want %q", c.in, got, c.want)
+		}
+		var out strings.Builder
+		if err := New().RedactStream(context.Background(), &out, strings.NewReader(c.in)); err != nil || out.String() != c.want {
+			t.Errorf("RedactStream(%q) = %q, %v, want %q", c.in, out.String(), err, c.want)
 		}
 	}
 }

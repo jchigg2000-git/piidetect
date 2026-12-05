@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Regex is the in-process deterministic floor: RE2 (linear-time, safe on
@@ -1040,11 +1042,14 @@ func validIP(text string, start, end int) bool {
 }
 
 // versionLabelled reports whether the value at start sits right after a
-// version label: a word ending in "version" ("Version", "AssemblyVersion",
-// "os_version", but not "conversion" or "réversion"), then at most four bytes of space,
+// version label: "version" at the start of the text or after any character
+// that is no letter, digit or combining mark (a space, '_', a non-breaking
+// space, a curly quote), or camel-cased after a lowercase letter or digit
+// ("Version", "AssemblyVersion", "os_version", "“Version", but not
+// "conversion", "réversion" or "дversion"), then at most four bytes of space,
 // quotes, "=", ":", "(" or ">". .NET names every assembly in a stack trace
 // "Version=7.0.0.0", which has the shape of an IPv4 address. It reads at most
-// 11 bytes before the value.
+// 15 bytes before the value.
 func versionLabelled(text string, start int) bool {
 	i := start
 	for i > 0 && start-i < 4 && strings.IndexByte(" \t\"'=:(>", text[i-1]) >= 0 {
@@ -1058,9 +1063,12 @@ func versionLabelled(text string, start int) bool {
 	if v == 0 {
 		return true
 	}
-	// Any byte of a non-ASCII character before it may be a letter.
-	p := text[v-1]
-	return (p < 0x80 && !isAlpha(p)) || (isLower(p) && text[v] == 'V')
+	p, size := utf8.DecodeLastRuneInString(text[:v])
+	if p == utf8.RuneError && size <= 1 {
+		return false // not UTF-8: it may be part of a letter
+	}
+	word := unicode.IsLetter(p) || unicode.IsNumber(p) || unicode.IsMark(p)
+	return !word || (text[v] == 'V' && (unicode.IsLower(p) || unicode.IsDigit(p)))
 }
 
 // productVersion reports whether the value at start is the version of a

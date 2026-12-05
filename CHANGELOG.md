@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Versions read as IP addresses, again:** after v1.1.1, `Version=7.0.0.0` was still masked as `IP`
+  when a non-breaking space, a curly quote (`“Version=7.0.0.0”`, `‘version’`), an em dash or any
+  other non-ASCII character that is no letter came right before the label. A version label is now
+  recognised after any character that is no letter, digit or combining mark, in any script, and
+  camel-cased after a lowercase letter or digit in any script (`Win32Version`, `préVersion`). A word
+  that merely ends in "version" is still no label in any script (`дversion`, `字version`, `réversion`
+  with a combining accent) and its dotted quad is still an `IP`; so is one after a digit
+  (`2version 10.1.2.3`, which v1.1.1 left alone). `Redact` and `RedactStream` agree. Corpus unchanged.
+
 ## v1.1.1 — 2026-12-04
 
 ### Fixed

@@ -40,7 +40,9 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 > the foreman's check before push. Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable
 > version" check stays unticked until a `v1` tag.
 >
-> **▶ NEXT ACTION: none owed. `v1.1.1` is tagged (2026-12-04): labels in Markdown emphasis are read, and a
+> **▶ NEXT ACTION: fixes sit on `main` untagged (CHANGELOG `Unreleased`: a version label after a
+> non-breaking space or curly quote no longer lets its version be masked as `IP`); tagging them is the
+> owner's call. `v1.1.1` is tagged (2026-12-04): labels in Markdown emphasis are read, and a
 > version number after a version label is no longer an `IP` (CHANGELOG `v1.1.1`). `v1.1.0` (same day) added
 > `Chain.RedactStream` / `RedactStreamWith`. Parked: JSON value walking (§4), NPI context labels (§3).**
 >

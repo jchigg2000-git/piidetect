@@ -33,7 +33,7 @@ import (
 //
 // Context. Validators, cue labels and type guards read past a hit. Before it:
 // at most 80 bytes (labelledBy reads 40; dobNotEvent looks 40 back for a range
-// and asks labelledBy about its start; productVersion 42, versionLabelled 11,
+// and asks labelledBy about its start; productVersion 42, versionLabelled 15,
 // hyphenLabel 9). That
 // is viewLeftReach. After it: a few bytes (hyphen adjacency, a digit run, an
 // OID's next field, a clock time), a date range's connector and far date
