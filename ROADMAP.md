@@ -101,7 +101,16 @@ No open items.
 
 Label-cued only; none of these widens an unlabelled shape.
 
-No open items.
+- **REC — card labels the 15-digit rule does not recognise** (open since `9df8107`, 2026-12-05,
+  unreleased). An unlabelled 15-digit Luhn-valid number from a network that issues no 15-digit cards
+  (prefix 35, 4, 51 to 55 and others) is no longer `CREDIT_CARD` unless a card label precedes it, and
+  these label forms are not recognised, so such a number after them is left in the clear where
+  `v1.1.1` masked it: `ccNo`, `cc_no`, `ccNum`, `PAN`, network names (`Visa number`,
+  `Mastercard no.`, `Troy`), and HTML `name="…" value="…"` pairs. A fix failed review: its HTML
+  rule let any quoted attribute act as a label for every type (`<input type="text"
+  value="4155550173">` became a phone number). It is under the local tag
+  `archive/oracle/card-label-forms` (not pushed); the non-HTML labels in it were not faulted.
+  Settle this before the next tag.
 
 ### Parked ideas
 - 💭 NPI by context rather than label: a FHIR identifier whose `system` is
