@@ -94,7 +94,11 @@ No open items. Known edge kept on purpose: a Windows path `C:\temp\nancy@…` ma
 
 Each fix only removes claims and ships with its trap entry in `seed.json`.
 
-No open items.
+- **FP — a 15-digit IMEI is reported as `CREDIT_CARD`** (it passes the Luhn check). A first fix
+  (2026-12-05) failed review: it left 15-digit Diners Club numbers (prefixes 30/36/38/39, e.g.
+  `364185296307415`) unmasked, and its Diners follow-up was never reviewed. Both commits are under
+  the local tag `archive/oracle/imei-not-card` (not pushed). The next attempt must keep every real
+  15-digit card prefix (American Express 34/37, Diners 30/36/38/39) masked.
 
 ## §3 Recall (REC)
 
