@@ -1043,7 +1043,7 @@ func issuedAtFifteen(d []int) bool {
 }
 
 // cardCues are the labels that make any fifteen Luhn-valid digits a card.
-var cardCues = []cue{
+var cardCues = append([]cue{
 	{"card", cueWordOrHump}, {"cards", cueWordOrHump}, {"cc", cueWordOrHump}, {"amex", cueWordOrHump},
 	{"card no", cueWordOrHump}, {"card number", cueWordOrHump}, {"cardnumber", cueAnywhere},
 	{"card_number", cueAnywhere}, {"card_no", cueAnywhere}, {"cc number", cueWordOrHump},
@@ -1055,6 +1055,25 @@ var cardCues = []cue{
 	{"pan_number", cueAnywhere}, {"primaryaccountnumber", cueAnywhere},
 	{"visa", cueWordOrHump}, {"mastercard", cueWordOrHump}, {"master card", cueWordOrHump},
 	{"maestro", cueWordOrHump}, {"jcb", cueWordOrHump}, {"unionpay", cueWordOrHump}, {"rupay", cueWordOrHump},
+	{"ccno", cueWordOrHump}, {"cc_no", cueWordOrHump}, {"cc-no", cueWordOrHump},
+}, networkNumberCues()...)
+
+// cardNetworks are the networks whose name, then "no" or "number", is a card
+// label ("Visa number", "Mastercard no."). The pair must start a word, so a
+// key ending in a network name ("studentVisa number") is no label, and the
+// two words must touch, so "visa application number" is none either. Troy
+// counts only in the pair: alone it is a given name and a city.
+var cardNetworks = []string{
+	"visa", "mastercard", "master card", "amex", "american express", "diners", "diners club",
+	"maestro", "jcb", "unionpay", "rupay", "troy",
+}
+
+func networkNumberCues() []cue {
+	var cs []cue
+	for _, n := range cardNetworks {
+		cs = append(cs, cue{n + " no", cueWord}, cue{n + " number", cueWord})
+	}
+	return cs
 }
 
 // validIP confirms a dotted quad — octet range and no leading zeros, both of

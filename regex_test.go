@@ -196,6 +196,28 @@ func TestFifteenDigitCards(t *testing.T) {
 		{"primaryAccountNumber=352099001761481", "primaryAccountNumber=[CREDIT_CARD]"},
 		{"Mastercard 541234567890125", "Mastercard [CREDIT_CARD]"},
 		{"Visa 490154203237518", "Visa [CREDIT_CARD]"},
+		// More forms v1.1.1 masked: cc + no, and a network name + no or number.
+		{"ccNo: 415555017300007", "ccNo: [CREDIT_CARD]"},
+		{"cc_no=415555017300007", "cc_no=[CREDIT_CARD]"},
+		{"ccno=415555017300007 cc-no=490154203237518", "ccno=[CREDIT_CARD] cc-no=[CREDIT_CARD]"},
+		{`{"billing_cc_no":"415555017300007"}`, `{"billing_cc_no":"[CREDIT_CARD]"}`},
+		{"Visa number 415555017300007", "Visa number [CREDIT_CARD]"},
+		{"Visa no. 415555017300007", "Visa no. [CREDIT_CARD]"},
+		{"Mastercard no. 415555017300007", "Mastercard no. [CREDIT_CARD]"},
+		{"Mastercard number: 541234567890125", "Mastercard number: [CREDIT_CARD]"},
+		{"Amex number 415555017300007", "Amex number [CREDIT_CARD]"},
+		{"JCB no 352099001761481", "JCB no [CREDIT_CARD]"},
+		{"Troy number: 415555017300007", "Troy number: [CREDIT_CARD]"},
+		{"Troy no 415555017300007", "Troy no [CREDIT_CARD]"},
+		// A network name is no label inside a longer phrase or glued to a
+		// key, and Troy alone is a name; neither is cc in another word.
+		{"visa application number 415555017300007", "visa application number 415555017300007"},
+		{"visa ref 415555017300007", "visa ref 415555017300007"},
+		{"studentVisa number 415555017300007", "studentVisa number 415555017300007"},
+		{"Troy 415555017300007", "Troy 415555017300007"},
+		{"acc_no=415555017300007", "acc_no=415555017300007"},
+		{"accNo: 415555017300007", "accNo: 415555017300007"},
+		{"device 415555017300007", "device 415555017300007"},
 		// Other lengths are unchanged.
 		{"x 3530111333300000 ok", "x [CREDIT_CARD] ok"},
 		{"x 4111111111111111 ok", "x [CREDIT_CARD] ok"},

@@ -327,7 +327,9 @@ Stated plainly, because the failure mode of a redaction library is silent under-
   as often as they do.
 - **Fifteen-digit cards from other prefixes** are matched only after a card label: an IMEI is
   fifteen digits that pass Luhn, from `35`, `4` or `51`–`54`. The old enRoute (`2014`, `2149`) and
-  JCB `2131` fifteen-digit ranges are not matched at all. An HTML form field's `name="cardNumber" value="…"` is
+  JCB `2131` fifteen-digit ranges are not matched at all. A network's name is a label alone
+  (`Visa`) or touching `no`/`number` (`Visa number`), not inside a longer phrase (`visa application
+  number`); `Troy` only in the pair, as alone it is a name. An HTML form field's `name="cardNumber" value="…"` is
   no label, and a Presidio or pattern-pack 15-digit card span from those prefixes is dropped too.
 - **The em dash and the horizontal bar** (U+2014, U+2015) are not folded: they are a sentence's
   punctuation, and `219—09—9999` stays.

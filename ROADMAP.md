@@ -42,7 +42,8 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 >
 > **▶ NEXT ACTION: fixes sit on `main` untagged (CHANGELOG `Unreleased`: a version label after a
 > non-breaking space or curly quote no longer lets its version be masked as `IP`; a 15-digit IMEI is
-> no longer a `CREDIT_CARD`, 2026-12-05); tagging them is the
+> no longer a `CREDIT_CARD`, 2026-12-05; `ccNo`, `cc_no`, `Visa number`, `Mastercard no.` are card
+> labels again, 2026-12-15); tagging them is the
 > owner's call. `v1.1.1` is tagged (2026-12-04): labels in Markdown emphasis are read, and a
 > version number after a version label is no longer an `IP` (CHANGELOG `v1.1.1`). `v1.1.0` (same day) added
 > `Chain.RedactStream` / `RedactStreamWith`. Parked: JSON value walking (§4), NPI context labels (§3).**
@@ -101,16 +102,15 @@ No open items.
 
 Label-cued only; none of these widens an unlabelled shape.
 
-- **REC — card labels the 15-digit rule does not recognise** (open since `9df8107`, 2026-12-05,
-  unreleased). An unlabelled 15-digit Luhn-valid number from a network that issues no 15-digit cards
-  (prefix 35, 4, 51 to 55 and others) is no longer `CREDIT_CARD` unless a card label precedes it, and
-  these label forms are not recognised, so such a number after them is left in the clear where
-  `v1.1.1` masked it: `ccNo`, `cc_no`, `ccNum`, `PAN`, network names (`Visa number`,
-  `Mastercard no.`, `Troy`), and HTML `name="…" value="…"` pairs. A fix failed review: its HTML
-  rule let any quoted attribute act as a label for every type (`<input type="text"
-  value="4155550173">` became a phone number). It is under the local tag
-  `archive/oracle/card-label-forms` (not pushed); the non-HTML labels in it were not faulted.
-  Settle this before the next tag.
+- **REC — HTML attribute pairs as card labels** (open since `9df8107`, 2026-12-05, unreleased). An
+  unlabelled 15-digit Luhn-valid number from a network that issues no 15-digit cards (prefix 35, 4,
+  51 to 55 and others) is no longer `CREDIT_CARD` unless a card label precedes it, and an HTML
+  `name="cardNumber" value="…"` pair is not read as one, so such a value is left in the clear where
+  `v1.1.1` masked it. The other label forms are recognised (CHANGELOG `Unreleased`); `Troy` alone
+  stays no label on purpose (a given name, a city). A fix failed review: its HTML rule let any
+  quoted attribute act as a label for every type (`<input type="text" value="4155550173">` became a
+  phone number). It is under the local tag `archive/oracle/card-label-forms` (not pushed). A fix
+  must tie the pair to a card `name` and to `CREDIT_CARD` only. Settle this before the next tag.
 
 ### Parked ideas
 - 💭 NPI by context rather than label: a FHIR identifier whose `system` is
@@ -133,7 +133,7 @@ No open items.
 
 ## §6 Measurement (MEAS)
 
-Corpus now: 181 floor values, 0 missed, 0 FP, 0 traps fired; per-type and per-shape tables in
+Corpus now: 188 floor values, 0 missed, 0 FP, 0 traps fired; per-type and per-shape tables in
 `go test -v -run Corpus`; `PIIDETECT_CORPUS_RESULTS=path` writes per-entry JSON for the TypeScript
 port. CI: Go 1.26 + stable, actions pinned by SHA, pinned staticcheck and govulncheck (stable leg),
 coverage floor 90%.

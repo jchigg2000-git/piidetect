@@ -12,6 +12,14 @@
   the prefix. An HTML attribute pair (`name="cardNumber" value="…"`) is not read as a label. Fifteen digits from `35`, `4`, `51`–`55`, `81`/`82` or `9792` without a
   label are no longer a card. Other lengths are unchanged (sixteen digits from `35` are still JCB).
   `Redact` and `RedactStream` agree. New corpus trap `trap_cc_imei_fifteen`.
+- **Card labels the fifteen-digit rule missed:** after the fix above, fifteen digits from `35`, `4`,
+  `51`–`55` and the like were left in the clear after `ccNo`, `cc_no`, `cc-no`, `Visa number`,
+  `Mastercard no.`, `Amex number` or `Troy number`, which v1.1.1 masked. A card network's name
+  followed by `no` or `number` (Visa, Mastercard, Amex, American Express, Diners, Maestro, JCB,
+  UnionPay, RuPay, Troy) and `cc` + `no` now count as card labels. Inside a longer phrase (`visa
+  application number`) or as the end of another word (`studentVisa number`, `acc_no`) they do not, and `Troy`
+  alone is no label. HTML `name="…" value="…"` pairs are still no label. New corpus entry
+  `cc_fifteen_label_forms`.
 - **Versions read as IP addresses, again:** after v1.1.1, `Version=7.0.0.0` was still masked as `IP`
   when a non-breaking space, a curly quote (`“Version=7.0.0.0”`, `‘version’`), an em dash or any
   other non-ASCII character that is no letter came right before the label. A version label is now
