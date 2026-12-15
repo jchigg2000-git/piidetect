@@ -37,7 +37,7 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 >
 > **State:** released `v0.5.0` (NPI) 2026-12-03. On local `main`, not yet pushed: the v1 API pass
 > and the fixes from its review (CHANGELOG `Unreleased`, breaking; regex corpus unchanged), awaiting
-> the foreman's check before push. Go floor 1.26; CI (GitHub Actions) is back since 2026-12-15 and runs `go test -race` on every push and PR. Listed on pkg.go.dev; its "Stable
+> the foreman's check before push. Go floor 1.26; CI (GitHub Actions) is back since 2026-12-15 and runs `go test -race` on every push to `main` and every PR. Listed on pkg.go.dev; its "Stable
 > version" check stays unticked until a `v1` tag.
 >
 > **▶ NEXT ACTION: fixes sit on `main` untagged (CHANGELOG `Unreleased`: a version label after a
