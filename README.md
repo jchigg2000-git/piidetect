@@ -37,7 +37,7 @@ Member [SSN] paid with [CREDIT_CARD]; reach her at [EMAIL].
 ```
 
 No network, no configuration, no sidecar. That example is a test (`TestReadmeQuickstart`), so if it
-ever stops producing that string, CI fails.
+ever stops producing that string, `go test` fails.
 
 ## What it detects, and what confirms it
 
@@ -362,10 +362,10 @@ If you need a guarantee rather than a filter, do not use a filter.
 
 Extracted from the redaction gateway in
 [air-traffic](https://github.com/jchigg2000-git/air-traffic), where it runs inline on proxied
-requests. Zero external module requirements — `go list -m all` returns only this module, and CI
-enforces that. Test coverage is over 90%, including a golden corpus of marked-up cases with explicit
+requests. Zero external module requirements — `go list -m all` returns only this module, and a test
+(`TestNoModuleRequirements`) enforces that. Test coverage is over 90%, including a golden corpus of marked-up cases with explicit
 traps that must *not* be detected. Every corpus value must be found and fully covered by a span of
-its own type and be gone from `Redact` output, and nothing else may be claimed; one miss fails CI.
+its own type and be gone from `Redact` output, and nothing else may be claimed; one miss fails `go test`.
 `go test -v -run Corpus` prints the per-type table.
 
 ## Versioning

@@ -13,7 +13,7 @@ import (
 // its own, so the old 0.95 recall / 0.97 precision floors could never trip and
 // are gone. In their place, every type the built-in recognizers emit must be
 // exercised by at least one marked value, so dropping or mis-tagging a type's
-// entries cannot quietly empty its row. This test is also the CI half of the
+// entries cannot quietly empty its row. This test is also the enforcing half of the
 // recall ratchet — a pattern change that regresses a type fails here.
 func TestRegexCorpusFloors(t *testing.T) {
 	det := NewRegex()

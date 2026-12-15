@@ -37,7 +37,7 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 >
 > **State:** released `v0.5.0` (NPI) 2026-12-03. On local `main`, not yet pushed: the v1 API pass
 > and the fixes from its review (CHANGELOG `Unreleased`, breaking; regex corpus unchanged), awaiting
-> the foreman's check before push. Go floor 1.26; actions SHA-pinned; govulncheck in CI. Listed on pkg.go.dev; its "Stable
+> the foreman's check before push. Go floor 1.26; no CI since `8583b3e` (owner: no GitHub Actions), `go test` is the gate. Listed on pkg.go.dev; its "Stable
 > version" check stays unticked until a `v1` tag.
 >
 > **▶ NEXT ACTION: fixes sit on `main` untagged (CHANGELOG `Unreleased`: a version label after a
@@ -135,8 +135,8 @@ No open items.
 
 Corpus now: 188 floor values, 0 missed, 0 FP, 0 traps fired; per-type and per-shape tables in
 `go test -v -run Corpus`; `PIIDETECT_CORPUS_RESULTS=path` writes per-entry JSON for the TypeScript
-port. CI: Go 1.26 + stable, actions pinned by SHA, pinned staticcheck and govulncheck (stable leg),
-coverage floor 90%.
+port. No CI (removed in `8583b3e`): `go test ./...` enforces the corpus, the README quickstart and
+a `go.mod` with no requirements; staticcheck, govulncheck and a coverage floor are enforced by nothing.
 
 No open items. 🔬 OWED — the ask-meadowlark port's parity claim (55/55 at `d04df64`) is stale; that
 repo's session re-scores with the results file.

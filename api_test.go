@@ -3,13 +3,14 @@ package piidetect
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
 // The quickstart in the README is this test. If it stops compiling or the
-// output changes, the README is wrong and CI says so.
+// output changes, the README is wrong and go test says so.
 func TestReadmeQuickstart(t *testing.T) {
 	clean, errs := New().Redact(context.Background(),
 		"Member 078-05-1120 paid with 4111 1111 1111 1111; reach her at jane.doe@example.org.")
@@ -19,6 +20,20 @@ func TestReadmeQuickstart(t *testing.T) {
 	want := "Member [SSN] paid with [CREDIT_CARD]; reach her at [EMAIL]."
 	if clean != want {
 		t.Fatalf("got  %q\nwant %q", clean, want)
+	}
+}
+
+// The README promises zero external module requirements: go.mod has no
+// require directive, so go list -m all returns only this module.
+func TestNoModuleRequirements(t *testing.T) {
+	mod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range strings.Split(string(mod), "\n") {
+		if f := strings.Fields(line); len(f) > 0 && strings.HasPrefix(f[0], "require") {
+			t.Errorf("go.mod:%d: %q — the module must have no requirements", i+1, line)
+		}
 	}
 }
 
