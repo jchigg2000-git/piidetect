@@ -3,6 +3,7 @@ package piidetect
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -61,6 +62,38 @@ func TestPresidioPayloadMappingAndOffsets(t *testing.T) {
 	}
 	if person.Detector != "presidio" {
 		t.Errorf("detector = %q", person.Detector)
+	}
+}
+
+// A sidecar result with offsets outside the text is dropped and reported, as
+// the docs say, while the results in range are still returned and masked.
+func TestPresidioOutOfRangeSpanReported(t *testing.T) {
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `[
+			{"entity_type":"PERSON","start":5,"end":15,"score":0.85},
+			{"entity_type":"PERSON","start":16,"end":999,"score":0.85}
+		]`)
+	}))
+	defer stub.Close()
+	text := "call John Smith today"
+
+	p := NewPresidio(stub.URL)
+	p.HTTPClient = stub.Client()
+	spans, err := p.Detect(context.Background(), text)
+	if !errors.Is(err, ErrSpanOutOfRange) {
+		t.Errorf("Detect error = %v; want ErrSpanOutOfRange", err)
+	}
+	if len(spans) != 1 || spans[0].Start != 5 || spans[0].End != 15 || spans[0].Type != TypePersonName {
+		t.Errorf("Detect spans = %+v; want the PERSON_NAME span at [5,15)", spans)
+	}
+
+	clean, err := (&Chain{Detectors: []Detector{p}}).Redact(context.Background(), text)
+	var de *DetectorError
+	if !errors.Is(err, ErrSpanOutOfRange) || !errors.As(err, &de) || de.Detector != "presidio" {
+		t.Errorf("Redact error = %v; want presidio's DetectorError wrapping ErrSpanOutOfRange", err)
+	}
+	if want := "call [PERSON_NAME] today"; clean != want {
+		t.Errorf("Redact = %q; want %q", clean, want)
 	}
 }
 

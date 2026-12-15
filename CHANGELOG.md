@@ -28,6 +28,12 @@
   that merely ends in "version" is still no label in any script (`дversion`, `字version`, `réversion`
   with a combining accent) and its dotted quad is still an `IP`; so is one after a digit
   (`2version 10.1.2.3`, which v1.1.1 left alone). `Redact` and `RedactStream` agree. Corpus unchanged.
+- **Presidio's out-of-range results went unreported:** a sidecar result with offsets outside the
+  text (an `end` past its last character, or `start` after `end`) was dropped silently and `Run`
+  returned no error, though the docs say such spans are reported. `Presidio.Detect` now returns
+  the spans in range with an error wrapping `ErrSpanOutOfRange`, which a `Chain` reports as the
+  `presidio` `*DetectorError`; the spans in range are still masked. A caller that fails closed on
+  any error now does so here too.
 
 ## v1.1.1 — 2026-12-04
 

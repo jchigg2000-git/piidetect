@@ -140,7 +140,9 @@ type presidioResult struct {
 // Detect asks the sidecar for spans. A zero Presidio carries no pack and uses
 // http.DefaultClient; with no URL its requests fail and say so. Text longer
 // than MaxChars is not sent, and a non-200 reply is reported with the start of
-// its body.
+// its body. A result with offsets outside the text is dropped and reported:
+// the spans in range come back with an error wrapping ErrSpanOutOfRange, which
+// a Chain reports as this detector's DetectorError.
 func (p *Presidio) Detect(ctx context.Context, text string) ([]Span, error) {
 	limit := p.MaxChars
 	if limit == 0 {
@@ -225,6 +227,7 @@ func (p *Presidio) Detect(ctx context.Context, text string) ([]Span, error) {
 	// Presidio offsets are unicode codepoints; Go spans are byte offsets.
 	runeToByte := runeToByteOffsets(text)
 	var spans []Span
+	bad := 0
 	for _, r := range results {
 		typ, mapped := entities[r.EntityType]
 		if !mapped {
@@ -240,7 +243,11 @@ func (p *Presidio) Detect(ctx context.Context, text string) ([]Span, error) {
 		if typ == "" {
 			continue
 		}
-		if r.Start < 0 || r.End > len(runeToByte)-1 || r.Start >= r.End {
+		if r.Start == r.End {
+			continue // claims nothing
+		}
+		if r.Start < 0 || r.End > len(runeToByte)-1 || r.Start > r.End {
+			bad++
 			continue
 		}
 		gate := DefaultPresidioScoreGate
@@ -254,6 +261,9 @@ func (p *Presidio) Detect(ctx context.Context, text string) ([]Span, error) {
 			Start: runeToByte[r.Start], End: runeToByte[r.End],
 			Type: typ, Confidence: r.Score, Detector: "presidio",
 		})
+	}
+	if bad > 0 {
+		return spans, fmt.Errorf("dropped %d span(s): %w", bad, ErrSpanOutOfRange)
 	}
 	return spans, nil
 }
