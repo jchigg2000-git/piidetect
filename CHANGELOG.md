@@ -29,7 +29,7 @@
   with a combining accent) and its dotted quad is still an `IP`; so is one after a digit
   (`2version 10.1.2.3`, which v1.1.1 left alone). `Redact` and `RedactStream` agree. Corpus unchanged.
 - **Presidio's out-of-range results went unreported:** a sidecar result with offsets outside the
-  text (an `end` past its last character, or `start` after `end`) was dropped silently and `Run`
+  text (an `end` past its last character, a negative `start`, or `start` after `end`) was dropped silently and `Run`
   returned no error, though the docs say such spans are reported. `Presidio.Detect` now returns
   the spans in range with an error wrapping `ErrSpanOutOfRange`, which a `Chain` reports as the
   `presidio` `*DetectorError`; the spans in range are still masked. A caller that fails closed on

@@ -103,12 +103,15 @@ No open items.
 
 Label-cued only; none of these widens an unlabelled shape.
 
-- **REC — HTML attribute pairs as card labels** (open since `9df8107`, 2026-12-05, unreleased). An
+- **REC — card label forms still not recognised** (open since `9df8107`, 2026-12-05, unreleased). An
   unlabelled 15-digit Luhn-valid number from a network that issues no 15-digit cards (prefix 35, 4,
   51 to 55 and others) is no longer `CREDIT_CARD` unless a card label precedes it, and an HTML
   `name="cardNumber" value="…"` pair is not read as one, so such a value is left in the clear where
-  `v1.1.1` masked it. The other label forms are recognised (CHANGELOG `Unreleased`); `Troy` alone
-  stays no label on purpose (a given name, a city). A fix failed review: its HTML rule let any
+  `v1.1.1` masked it. Nor is a network name written as one key with `no`/`number` and no space:
+  `visa_number=`, `visaNumber:`, `VisaNo:` leave it in the clear too (`mastercard_number` is caught,
+  by the `card_number` cue). The spaced forms and `cc` + `no` are recognised (CHANGELOG
+  `Unreleased`); `Troy` alone stays no label on purpose (a given name, a city). A fix failed
+  review: its HTML rule let any
   quoted attribute act as a label for every type (`<input type="text" value="4155550173">` became a
   phone number). It is under the local tag `archive/oracle/card-label-forms` (not pushed). A fix
   must tie the pair to a card `name` and to `CREDIT_CARD` only. Settle this before the next tag.
