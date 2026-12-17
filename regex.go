@@ -910,7 +910,12 @@ func labelledBy(text string, start int, cues []cue) bool {
 			break
 		}
 	}
-	hash := strings.ContainsRune(pad, '#')
+	return endsInCue(before, strings.ContainsRune(pad, '#'), cues)
+}
+
+// endsInCue reports whether before ends in one of cues, each held to its own
+// rule for where a label may start. hash says a "#" followed the label.
+func endsInCue(before string, hash bool, cues []cue) bool {
 	for _, c := range cues {
 		i := len(before) - len(c.label)
 		if i < 0 || !strings.EqualFold(before[i:], c.label) {
@@ -967,7 +972,7 @@ func luhnValid(text string, start, end int) bool {
 	if !issuable(digits) {
 		return false
 	}
-	if len(digits) == 15 && !issuedAtFifteen(digits) && !labelledBy(text, start, cardCues) {
+	if len(digits) == 15 && !issuedAtFifteen(digits) && !labelledBy(text, start, cardCues) && !cardField(text, start) {
 		return false
 	}
 	sum, double := 0, false
@@ -1056,13 +1061,16 @@ var cardCues = append([]cue{
 	{"visa", cueWordOrHump}, {"mastercard", cueWordOrHump}, {"master card", cueWordOrHump},
 	{"maestro", cueWordOrHump}, {"jcb", cueWordOrHump}, {"unionpay", cueWordOrHump}, {"rupay", cueWordOrHump},
 	{"ccno", cueWordOrHump}, {"cc_no", cueWordOrHump}, {"cc-no", cueWordOrHump},
+	{"cc-number", cueWordOrHump},
 }, networkNumberCues()...)
 
-// cardNetworks are the networks whose name, then "no" or "number", is a card
-// label ("Visa number", "Mastercard no."). The pair must start a word, so a
-// key ending in a network name ("studentVisa number") is no label, and the
-// two words must touch, so "visa application number" is none either. Troy
-// counts only in the pair: alone it is a given name and a city.
+// cardNetworks are the networks whose name, then "no", "num" or "number", is
+// a card label, spaced ("Visa number", "Mastercard no.") or written as one
+// key ("visa_number", "visaNumber", "VisaNo", "amex-num"). The pair must
+// start a word, so a key ending in a network name ("studentVisa number",
+// "studentVisaNumber") is no label, and the two words must touch, so "visa
+// application number" is none either. Troy counts only in the pair: alone it
+// is a given name and a city.
 var cardNetworks = []string{
 	"visa", "mastercard", "master card", "amex", "american express", "diners", "diners club",
 	"maestro", "jcb", "unionpay", "rupay", "troy",
@@ -1072,8 +1080,74 @@ func networkNumberCues() []cue {
 	var cs []cue
 	for _, n := range cardNetworks {
 		cs = append(cs, cue{n + " no", cueWord}, cue{n + " number", cueWord})
+		for _, sep := range [...]string{"", "_", "-"} {
+			key := strings.ReplaceAll(n, " ", sep)
+			for _, word := range [...]string{"no", "num", "number"} {
+				cs = append(cs, cue{key + sep + word, cueWord})
+			}
+		}
 	}
 	return cs
+}
+
+// cardFieldAttrs are the HTML attributes whose value can name a card field.
+var cardFieldAttrs = [...]string{"name", "id", "autocomplete", "placeholder", "aria-label"}
+
+// cardFieldReach is how far before a value cardField reads: room for
+// ` aria-label="Credit card number" value="` and a line break with its indent.
+const cardFieldReach = 64
+
+// cardField reports whether the value at start is the value attribute of an
+// HTML form field that the attribute right before it names as a card:
+// name="cardNumber" value="…", autocomplete="cc-number" value='…'. The
+// naming attribute must be one of cardFieldAttrs, quoted, and its value must
+// end in a card label by the rules of cardCues ("payment[card_number]"
+// counts). Only luhnValid asks, so no attribute is a label for any other
+// type, and a tag that names no card (type="text" value="…") is none here.
+func cardField(text string, start int) bool {
+	if start > 0 && isDigit(text[start-1]) {
+		return false
+	}
+	s := text[max(start-cardFieldReach, 0):start]
+	if n := len(s); n > 0 && (s[n-1] == '"' || s[n-1] == '\'') {
+		s = s[:n-1]
+	}
+	s = strings.TrimRight(s, " \t")
+	if !strings.HasSuffix(s, "=") {
+		return false
+	}
+	s = strings.TrimRight(s[:len(s)-1], " \t")
+	n := len(s) - len("value")
+	if n < 0 || !strings.EqualFold(s[n:], "value") {
+		return false
+	}
+	// Whitespace, a line break among it, parts the two attributes.
+	named := strings.TrimRight(s[:n], " \t\r\n")
+	if len(named) == n || named == "" {
+		return false
+	}
+	quote := named[len(named)-1]
+	if quote != '"' && quote != '\'' {
+		return false
+	}
+	named = named[:len(named)-1]
+	open := strings.LastIndexByte(named, quote)
+	if open < 1 || named[open-1] != '=' {
+		return false
+	}
+	attr, label := named[:open-1], named[open+1:]
+	known := false
+	for _, a := range cardFieldAttrs {
+		i := len(attr) - len(a)
+		if i >= 1 && strings.EqualFold(attr[i:], a) && strings.IndexByte(" \t\r\n", attr[i-1]) >= 0 {
+			known = true
+			break
+		}
+	}
+	if !known {
+		return false
+	}
+	return endsInCue(collapseHSpace(strings.TrimRight(label, "]")), false, cardCues)
 }
 
 // validIP confirms a dotted quad — octet range and no leading zeros, both of

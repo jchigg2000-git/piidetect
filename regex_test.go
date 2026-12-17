@@ -209,8 +209,37 @@ func TestFifteenDigitCards(t *testing.T) {
 		{"JCB no 352099001761481", "JCB no [CREDIT_CARD]"},
 		{"Troy number: 415555017300007", "Troy number: [CREDIT_CARD]"},
 		{"Troy no 415555017300007", "Troy no [CREDIT_CARD]"},
+		// A network name written as one key with no, num or number.
+		{"visa_number=415555017300007", "visa_number=[CREDIT_CARD]"},
+		{"visaNumber: 415555017300007", "visaNumber: [CREDIT_CARD]"},
+		{"VisaNo: 415555017300007", "VisaNo: [CREDIT_CARD]"},
+		{`{"VisaNumber":"415555017300007"}`, `{"VisaNumber":"[CREDIT_CARD]"}`},
+		{"billing_visa_no=415555017300007", "billing_visa_no=[CREDIT_CARD]"},
+		{"amex-num=415555017300007 jcb_no=352099001761481", "amex-num=[CREDIT_CARD] jcb_no=[CREDIT_CARD]"},
+		{"american_express_number=415555017300007", "american_express_number=[CREDIT_CARD]"},
+		{"dinersClubNumber=415555017300007", "dinersClubNumber=[CREDIT_CARD]"},
+		// An HTML form field named as a card by the attribute before value.
+		{`<input name="cardNumber" value="415555017300007">`, `<input name="cardNumber" value="[CREDIT_CARD]">`},
+		{`<input type="text" name="payment[card_number]" value='415555017300007'>`, `<input type="text" name="payment[card_number]" value='[CREDIT_CARD]'>`},
+		{`<input autocomplete="cc-number" value="415555017300007">`, `<input autocomplete="cc-number" value="[CREDIT_CARD]">`},
+		{"<input id=\"visaNumber\"\n       value=\"415555017300007\"/>", "<input id=\"visaNumber\"\n       value=\"[CREDIT_CARD]\"/>"},
+		{`<input placeholder="Card number" value=415555017300007>`, `<input placeholder="Card number" value=[CREDIT_CARD]>`},
+		{`<input aria-label="Credit card number" value="415555017300007">`, `<input aria-label="Credit card number" value="[CREDIT_CARD]">`},
+		{`<INPUT NAME="CC" VALUE = "415555017300007">`, `<INPUT NAME="CC" VALUE = "[CREDIT_CARD]">`},
+		// A field that names no card, names it in an attribute that is no
+		// name, or has another attribute before value, is no card field.
+		{`<input type="text" value="415555017300007">`, `<input type="text" value="415555017300007">`},
+		{`<input name="imei" value="352099001761481">`, `<input name="imei" value="352099001761481">`},
+		{`<input data-name="card" value="415555017300007">`, `<input data-name="card" value="415555017300007">`},
+		{`<input class="card" value="415555017300007">`, `<input class="card" value="415555017300007">`},
+		{`<input name="discard" value="415555017300007">`, `<input name="discard" value="415555017300007">`},
+		{`<input name="card" class="x" value="415555017300007">`, `<input name="card" class="x" value="415555017300007">`},
+		{`<input name="card"value="415555017300007">`, `<input name="card"value="415555017300007">`},
+		{`name="card" total="415555017300007"`, `name="card" total="415555017300007"`},
 		// A network name is no label inside a longer phrase or glued to a
 		// key, and Troy alone is a name; neither is cc in another word.
+		{"studentVisaNumber=415555017300007", "studentVisaNumber=415555017300007"},
+		{"studentvisa_no=415555017300007", "studentvisa_no=415555017300007"},
 		{"visa application number 415555017300007", "visa application number 415555017300007"},
 		{"visa ref 415555017300007", "visa ref 415555017300007"},
 		{"studentVisa number 415555017300007", "studentVisa number 415555017300007"},

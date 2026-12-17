@@ -35,16 +35,16 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 
 > ### ▶ RESUME HERE — session handoff 2026-12-03
 >
-> **State:** released `v0.5.0` (NPI) 2026-12-03. On local `main`, not yet pushed: the v1 API pass
-> and the fixes from its review (CHANGELOG `Unreleased`, breaking; regex corpus unchanged), awaiting
-> the foreman's check before push. Go floor 1.26; CI (GitHub Actions) is back since 2026-12-15 and runs `go test -race` on every push to `main` and every PR. Listed on pkg.go.dev; its "Stable
+> **State:** released `v1.1.1` 2026-12-04; `main` is pushed and carries untagged fixes (next
+> paragraph). Go floor 1.26; CI (GitHub Actions) is back since 2026-12-15 and runs `go test -race` on every push to `main` and every PR. Listed on pkg.go.dev; its "Stable
 > version" check stays unticked until a `v1` tag.
 >
 > **▶ NEXT ACTION: fixes sit on `main` untagged (CHANGELOG `Unreleased`: a version label after a
 > non-breaking space or curly quote no longer lets its version be masked as `IP`; a 15-digit IMEI is
 > no longer a `CREDIT_CARD`, 2026-12-05; `ccNo`, `cc_no`, `Visa number`, `Mastercard no.` are card
 > labels again, and a Presidio result outside the text is reported as `ErrSpanOutOfRange`, not dropped
-> silently, 2026-12-15); tagging them is the
+> silently, 2026-12-15; `visa_number`, `visaNumber`, `VisaNo` and an HTML form field named as a card
+> (`name="cardNumber" value="…"`) are card labels, 2026-12-16); tagging them is the
 > owner's call. `v1.1.1` is tagged (2026-12-04): labels in Markdown emphasis are read, and a
 > version number after a version label is no longer an `IP` (CHANGELOG `v1.1.1`). `v1.1.0` (same day) added
 > `Chain.RedactStream` / `RedactStreamWith`. Parked: JSON value walking (§4), NPI context labels (§3).**
@@ -97,26 +97,23 @@ No open items. Known edge kept on purpose: a Windows path `C:\temp\nancy@…` ma
 
 Each fix only removes claims and ships with its trap entry in `seed.json`.
 
-No open items.
+- ⬜ **FP — `cc_number` and `cc_num` inside another word** (found 2026-12-16). Both cues match
+  anywhere, so `acc_number=415555017300007` and `acc_num=…` are masked as `CREDIT_CARD` though
+  `acc_no=` and `accNo:` are deliberately no label. Fifteen digits only; `account_number=` is
+  already left alone. A fix holds the two cues to a word start (`billing_cc_number` must still
+  count) and adds the trap.
 
 ## §3 Recall (REC)
 
 Label-cued only; none of these widens an unlabelled shape.
 
-- **REC — card label forms still not recognised** (open since `9df8107`, 2026-12-05, unreleased). An
-  unlabelled 15-digit Luhn-valid number from a network that issues no 15-digit cards (prefix 35, 4,
-  51 to 55 and others) is no longer `CREDIT_CARD` unless a card label precedes it, and an HTML
-  `name="cardNumber" value="…"` pair is not read as one, so such a value is left in the clear where
-  `v1.1.1` masked it. Nor is a network name written as one key with `no`/`number` and no space:
-  `visa_number=`, `visaNumber:`, `VisaNo:` leave it in the clear too (`mastercard_number` is caught,
-  by the `card_number` cue). The spaced forms and `cc` + `no` are recognised (CHANGELOG
-  `Unreleased`); `Troy` alone stays no label on purpose (a given name, a city). A fix failed
-  review: its HTML rule let any
-  quoted attribute act as a label for every type (`<input type="text" value="4155550173">` became a
-  phone number). It is under the local tag `archive/oracle/card-label-forms` (not pushed). A fix
-  must tie the pair to a card `name` and to `CREDIT_CARD` only. Settle this before the next tag.
+No open items.
 
 ### Parked ideas
+- 💭 A card form field whose naming attribute is not right before `value`: another attribute
+  between them (`name="card" class="x" value="…"`), `value` first, or the JSON pair
+  `{"name":"cardNumber","value":"…"}`. Fifteen digits from `35`, `4`, `51`–`55` only; the
+  adjacent pair is read (CHANGELOG `Unreleased`).
 - 💭 NPI by context rather than label: a FHIR identifier whose `system` is
   `http://hl7.org/fhir/sid/us-npi` (either key order) and an X12 `NM1` segment's `XX` qualifier.
 
@@ -137,7 +134,7 @@ No open items.
 
 ## §6 Measurement (MEAS)
 
-Corpus now: 188 floor values, 0 missed, 0 FP, 0 traps fired; per-type and per-shape tables in
+Corpus now: 193 floor values, 0 missed, 0 FP, 0 traps fired; per-type and per-shape tables in
 `go test -v -run Corpus`; `PIIDETECT_CORPUS_RESULTS=path` writes per-entry JSON for the TypeScript
 port. `go test ./...` enforces the corpus, the README quickstart and a `go.mod` with no
 requirements. CI (`.github/workflows/ci.yml`, restored 2026-12-15 on the owner's word after its

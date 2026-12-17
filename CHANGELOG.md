@@ -9,7 +9,7 @@
   issued fifteen (UATP `1`, American Express `34`/`37`, Diners Club `30`/`36`/`38`/`39`, Maestro
   `50`/`56`–`59`/`6`), or right after a card label (`card`, `cc`, `ccn`, `amex`, `visa`, `mastercard`, `Card number:`,
   `cardNumber`, `cardNo`, `card_num`, `creditcard`, `pan_number`, `primaryAccountNumber`, …), whatever
-  the prefix. An HTML attribute pair (`name="cardNumber" value="…"`) is not read as a label. Fifteen digits from `35`, `4`, `51`–`55`, `81`/`82` or `9792` without a
+  the prefix. Fifteen digits from `35`, `4`, `51`–`55`, `81`/`82` or `9792` without a
   label are no longer a card. Other lengths are unchanged (sixteen digits from `35` are still JCB).
   `Redact` and `RedactStream` agree. New corpus trap `trap_cc_imei_fifteen`.
 - **Card labels the fifteen-digit rule missed:** after the fix above, fifteen digits from `35`, `4`,
@@ -18,8 +18,18 @@
   followed by `no` or `number` (Visa, Mastercard, Amex, American Express, Diners, Maestro, JCB,
   UnionPay, RuPay, Troy) and `cc` + `no` now count as card labels. Inside a longer phrase (`visa
   application number`) or as the end of another word (`studentVisa number`, `acc_no`) they do not, and `Troy`
-  alone is no label. HTML `name="…" value="…"` pairs are still no label. New corpus entry
-  `cc_fifteen_label_forms`.
+  alone is no label. New corpus entry `cc_fifteen_label_forms`.
+- **Card keys and form fields the fifteen-digit rule missed:** the same fifteen digits were also
+  left in the clear after a network's name written as one key (`visa_number=`, `visaNumber:`,
+  `VisaNo:`, `amex-num=`, `american_express_number=`) and in an HTML form field
+  (`<input name="cardNumber" value="…">`), both of which v1.1.1 masked. A network's name joined to
+  `no`, `num` or `number` with nothing, `_` or `-` is now a card label where it starts a word
+  (`billing_visa_no`, not `studentVisaNumber`). A `value` attribute is a card when the attribute
+  right before it is a quoted `name`, `id`, `autocomplete`, `placeholder` or `aria-label` that ends
+  in a card label (`payment[card_number]`, `cc-number`, `Card number`), for `CREDIT_CARD` only: a
+  field that names no card (`type="text" value="…"`, `name="imei"`), or has another attribute
+  between the two, is none, and no other type reads an attribute as a label. `cc-number` is a
+  card label in plain text too. New corpus entry `cc_fifteen_key_and_field_forms`.
 - **Versions read as IP addresses, again:** after v1.1.1, `Version=7.0.0.0` was still masked as `IP`
   when a non-breaking space, a curly quote (`“Version=7.0.0.0”`, `‘version’`), an em dash or any
   other non-ASCII character that is no letter came right before the label. A version label is now
