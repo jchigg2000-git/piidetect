@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.2 — 2026-12-16
 
 ### Fixed
 
@@ -12,18 +12,18 @@
   the prefix. Fifteen digits from `35`, `4`, `51`–`55`, `81`/`82` or `9792` without a
   label are no longer a card. Other lengths are unchanged (sixteen digits from `35` are still JCB).
   `Redact` and `RedactStream` agree. New corpus trap `trap_cc_imei_fifteen`.
-- **Card labels the fifteen-digit rule missed:** after the fix above, fifteen digits from `35`, `4`,
-  `51`–`55` and the like were left in the clear after `ccNo`, `cc_no`, `cc-no`, `Visa number`,
-  `Mastercard no.`, `Amex number` or `Troy number`, which v1.1.1 masked. A card network's name
+- **More card labels for the fifteen-digit rule:** so the rule above keeps masking what v1.1.1
+  masked, fifteen digits from `35`, `4`, `51`–`55` and the like are also a card after `ccNo`,
+  `cc_no`, `cc-no`, `Visa number`, `Mastercard no.`, `Amex number` or `Troy number`. A card network's name
   followed by `no` or `number` (Visa, Mastercard, Amex, American Express, Diners, Maestro, JCB,
   UnionPay, RuPay, Troy) and `cc` + `no` now count as card labels. Inside a longer phrase (`visa
   application number`) or as the end of another word (`studentVisa number`, `acc_no`) they do not, and `Troy`
   alone is no label. New corpus entry `cc_fifteen_label_forms`.
-- **Card keys and form fields the fifteen-digit rule missed:** the same fifteen digits were also
-  left in the clear after a network's name written as one key (`visa_number=`, `visaNumber:`,
-  `VisaNo:`, `amex-num=`, `american_express_number=`) and in an HTML form field
-  (`<input name="cardNumber" value="…">`), both of which v1.1.1 masked. A network's name joined to
-  `no`, `num` or `number` with nothing, `_` or `-` is now a card label where it starts a word
+- **Card keys and form fields for the fifteen-digit rule:** the same fifteen digits are a card
+  after a network's name written as one key (`visa_number=`, `visaNumber:`, `VisaNo:`,
+  `amex-num=`, `american_express_number=`) and in an HTML form field
+  (`<input name="cardNumber" value="…">`), as in v1.1.1. A network's name joined to
+  `no`, `num` or `number` with nothing, `_` or `-` is a card label where it starts a word
   (`billing_visa_no`, not `studentVisaNumber`). A `value` attribute is a card when the attribute
   right before it is a quoted `name`, `id`, `autocomplete`, `placeholder` or `aria-label` that ends
   in a card label (`payment[card_number]`, `cc-number`, `Card number`), for `CREDIT_CARD` only: a

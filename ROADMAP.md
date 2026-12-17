@@ -35,19 +35,19 @@ against a temp copy at `8b02d83`; the input quoted on an item is the reproductio
 
 > ### ▶ RESUME HERE — session handoff 2026-12-03
 >
-> **State:** released `v1.1.1` 2026-12-04; `main` is pushed and carries untagged fixes (next
-> paragraph). Go floor 1.26; CI (GitHub Actions) is back since 2026-12-15 and runs `go test -race` on every push to `main` and every PR. Listed on pkg.go.dev; its "Stable
-> version" check stays unticked until a `v1` tag.
+> **State:** released `v1.1.2` 2026-12-16; `main` is pushed and level with the tag. Go floor 1.26; CI
+> (GitHub Actions) is back since 2026-12-15 and runs `go test -race` on every push to `main` and
+> every PR. Listed on pkg.go.dev.
 >
-> **▶ NEXT ACTION: fixes sit on `main` untagged (CHANGELOG `Unreleased`: a version label after a
-> non-breaking space or curly quote no longer lets its version be masked as `IP`; a 15-digit IMEI is
-> no longer a `CREDIT_CARD`, 2026-12-05; `ccNo`, `cc_no`, `Visa number`, `Mastercard no.` are card
-> labels again, and a Presidio result outside the text is reported as `ErrSpanOutOfRange`, not dropped
-> silently, 2026-12-15; `visa_number`, `visaNumber`, `VisaNo` and an HTML form field named as a card
-> (`name="cardNumber" value="…"`) are card labels, 2026-12-16); tagging them is the
-> owner's call. `v1.1.1` is tagged (2026-12-04): labels in Markdown emphasis are read, and a
-> version number after a version label is no longer an `IP` (CHANGELOG `v1.1.1`). `v1.1.0` (same day) added
-> `Chain.RedactStream` / `RedactStreamWith`. Parked: JSON value walking (§4), NPI context labels (§3).**
+> **▶ NEXT ACTION: none owed. `v1.1.2` is tagged (2026-12-16, on the owner's word "take the recs"):
+> a version label after a non-breaking space or curly quote no longer lets its version be masked as
+> `IP`; a 15-digit IMEI is no longer a `CREDIT_CARD`, and fifteen digits from `35`, `4` or `51`–`55`
+> are a card only after a card label, key (`ccNo`, `visa_number`, `visaNumber`) or HTML form field
+> (`name="cardNumber" value="…"`); a Presidio result outside the text is reported as
+> `ErrSpanOutOfRange`, not dropped silently (CHANGELOG `v1.1.2`). `v1.1.1` (2026-12-04): labels in
+> Markdown emphasis are read, and a version number after a version label is no longer an `IP`.
+> `v1.1.0` (same day) added `Chain.RedactStream` / `RedactStreamWith`. Open: the `acc_number` false
+> positive (§2). Parked: JSON value walking (§4), NPI context labels and card field orders (§3).**
 >
 > #### What shipped
 > v1 API pass (owner: *"yeah go fix everything and clear v1"*): `Presidio.EntityMap` +
@@ -115,7 +115,7 @@ No open items.
   between them (`name="card" class="x" value="…"`), `value` first, or the JSON pair
   `{"name":"cardNumber","value":"…"}`. Fifteen digits from `35`, `4`, `51`–`55`, `81`/`82` and
   `9792` only; the
-  adjacent pair is read (CHANGELOG `Unreleased`).
+  adjacent pair is read (CHANGELOG `v1.1.2`).
 - 💭 NPI by context rather than label: a FHIR identifier whose `system` is
   `http://hl7.org/fhir/sid/us-npi` (either key order) and an X12 `NM1` segment's `XX` qualifier.
 
@@ -148,7 +148,7 @@ repo's session re-scores with the results file.
 
 ## §7 Release (REL)
 
-No open items. `v1.1.1` is tagged. Left as they are at v1, each changeable later without breaking
+No open items. `v1.1.2` is tagged. Left as they are at v1, each changeable later without breaking
 callers: `LOCATION` → `ADDRESS` in the default entity map (a reported type may change in a minor
 release; callers pin it with their own `EntityMap`); a `Presidio`'s URL is unexported, so only
 `NewPresidio` makes a usable one; no typed error yet for text over `MaxChars`. The `Type…` constants
