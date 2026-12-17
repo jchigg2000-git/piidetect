@@ -99,7 +99,8 @@ Each fix only removes claims and ships with its trap entry in `seed.json`.
 
 - ⬜ **FP — `cc_number` and `cc_num` inside another word** (found 2026-12-16). Both cues match
   anywhere, so `acc_number=415555017300007` and `acc_num=…` are masked as `CREDIT_CARD` though
-  `acc_no=` and `accNo:` are deliberately no label. Fifteen digits only; `account_number=` is
+  `acc_no=` and `accNo:` are deliberately no label; so is the form field
+  `<input name="acc_number" value="…">`. Fifteen digits only; `account_number=` is
   already left alone. A fix holds the two cues to a word start (`billing_cc_number` must still
   count) and adds the trap.
 
@@ -112,7 +113,8 @@ No open items.
 ### Parked ideas
 - 💭 A card form field whose naming attribute is not right before `value`: another attribute
   between them (`name="card" class="x" value="…"`), `value` first, or the JSON pair
-  `{"name":"cardNumber","value":"…"}`. Fifteen digits from `35`, `4`, `51`–`55` only; the
+  `{"name":"cardNumber","value":"…"}`. Fifteen digits from `35`, `4`, `51`–`55`, `81`/`82` and
+  `9792` only; the
   adjacent pair is read (CHANGELOG `Unreleased`).
 - 💭 NPI by context rather than label: a FHIR identifier whose `system` is
   `http://hl7.org/fhir/sid/us-npi` (either key order) and an X12 `NM1` segment's `XX` qualifier.

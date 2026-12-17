@@ -1108,7 +1108,8 @@ func cardField(text string, start int) bool {
 	if start > 0 && isDigit(text[start-1]) {
 		return false
 	}
-	s := text[max(start-cardFieldReach, 0):start]
+	lo := max(start-cardFieldReach, 0)
+	s := text[lo:start]
 	if n := len(s); n > 0 && (s[n-1] == '"' || s[n-1] == '\'') {
 		s = s[:n-1]
 	}
@@ -1138,8 +1139,12 @@ func cardField(text string, start int) bool {
 	attr, label := named[:open-1], named[open+1:]
 	known := false
 	for _, a := range cardFieldAttrs {
+		// The attribute's name starts the text or follows whitespace.
 		i := len(attr) - len(a)
-		if i >= 1 && strings.EqualFold(attr[i:], a) && strings.IndexByte(" \t\r\n", attr[i-1]) >= 0 {
+		if i < 0 || !strings.EqualFold(attr[i:], a) {
+			continue
+		}
+		if i == 0 && lo == 0 || i > 0 && strings.IndexByte(" \t\r\n", attr[i-1]) >= 0 {
 			known = true
 			break
 		}

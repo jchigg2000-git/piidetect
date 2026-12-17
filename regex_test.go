@@ -226,6 +226,8 @@ func TestFifteenDigitCards(t *testing.T) {
 		{`<input placeholder="Card number" value=415555017300007>`, `<input placeholder="Card number" value=[CREDIT_CARD]>`},
 		{`<input aria-label="Credit card number" value="415555017300007">`, `<input aria-label="Credit card number" value="[CREDIT_CARD]">`},
 		{`<INPUT NAME="CC" VALUE = "415555017300007">`, `<INPUT NAME="CC" VALUE = "[CREDIT_CARD]">`},
+		{`name="cardNumber" value="415555017300007"`, `name="cardNumber" value="[CREDIT_CARD]"`},
+		{`<input placeholder="Card  number" value="415555017300007">`, `<input placeholder="Card  number" value="[CREDIT_CARD]">`},
 		// A field that names no card, names it in an attribute that is no
 		// name, or has another attribute before value, is no card field.
 		{`<input type="text" value="415555017300007">`, `<input type="text" value="415555017300007">`},
@@ -235,7 +237,8 @@ func TestFifteenDigitCards(t *testing.T) {
 		{`<input name="discard" value="415555017300007">`, `<input name="discard" value="415555017300007">`},
 		{`<input name="card" class="x" value="415555017300007">`, `<input name="card" class="x" value="415555017300007">`},
 		{`<input name="card"value="415555017300007">`, `<input name="card"value="415555017300007">`},
-		{`name="card" total="415555017300007"`, `name="card" total="415555017300007"`},
+		{`<input name="card" total="415555017300007">`, `<input name="card" total="415555017300007">`},
+		{`<input xname="card" value="415555017300007">`, `<input xname="card" value="415555017300007">`},
 		// A network name is no label inside a longer phrase or glued to a
 		// key, and Troy alone is a name; neither is cc in another word.
 		{"studentVisaNumber=415555017300007", "studentVisaNumber=415555017300007"},
